@@ -93,7 +93,8 @@ function refresh() {
     if (thumbUrl) { thumbUrl = null; $('#cfgThumb').removeAttribute('src'); $('#cfgThumb').load(); }
     badge($('#cfgVideoBadge'), 'In attesa');
   }
-  $('#cfgRemove').disabled = busy; $('#cfgChange').disabled = busy;
+  const lock = busy || state.exporting;
+  $('#cfgRemove').disabled = lock; $('#cfgChange').disabled = lock;
   // motore AI
   const h = state.health, sOk = state.serverOk;
   badge($('#cfgServerBadge'), sOk == null ? 'Verifica…' : sOk ? 'Attivo' : 'Spento', sOk == null ? '' : sOk ? 'ok' : 'err');
@@ -133,7 +134,7 @@ function refresh() {
   $('#sumSubs').textContent = state.blocks.length ? `${state.blocks.length} generati` : (mode === 'auto' ? 'Auto' : `Manuale (${deps.layout ? deps.layout.parseManualText(state.text).length : 0})`);
   const has = state.blocks.length > 0;
   $('#cfgStartLabel').textContent = busy ? state.busy.label : has ? `Apri l'editor (${state.blocks.length} sottotitoli)` : mode === 'auto' ? 'Start · Auto: trascrivi e genera' : 'Start · genera i sottotitoli';
-  $('#cfgStart').disabled = busy;
+  $('#cfgStart').disabled = busy || state.exporting;
   $('#cfgOpenEditor').textContent = has ? 'Rigenera da capo con i template casuali' : 'Apri l\'editor senza generare';
   $('#cfgOpenEditor').disabled = busy;
   $('#cfgToEditor').hidden = !v;

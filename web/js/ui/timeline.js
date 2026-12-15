@@ -1,6 +1,6 @@
 // Timeline sotto il canvas: blocchi trascinabili, playhead trascinabile.
 import { state, emit, on, getBlock } from './state.js';
-import { select, updateBlock } from './actions.js';
+import { select, updateBlock, setGesture } from './actions.js';
 import { curTime } from './stage.js';
 
 const $ = (s) => document.querySelector(s);
@@ -68,6 +68,7 @@ function onDown(e) {
       : mode === 'r' ? o.find((x) => x.start >= b.end - 1e-6 && Math.abs(x.start - b.end) < 0.05) : null;
     const prev = [...o].reverse().find((x) => x.start < b.start + 1e-6), next = o.find((x) => x.start >= b.end - 1e-6);
     const nb = (x) => x ? { id: x.id, s0: x.start, e0: x.end } : null;
+    setGesture('drag' + e.timeStamp);
     drag = { mode, id: b.id, x0: e.clientX, s0: b.start, e0: b.end, moved: false, link: link ? { id: link.id, s0: link.start, e0: link.end } : null, prev: nb(prev), next: nb(next) };
   } else {
     drag = { mode: 'scrub' };
@@ -106,5 +107,5 @@ function onMove(e) {
 }
 function onUp(e) {
   if (tl.hasPointerCapture(e.pointerId)) tl.releasePointerCapture(e.pointerId);
-  drag = null;
+  drag = null; setGesture(null);
 }

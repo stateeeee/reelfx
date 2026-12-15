@@ -115,7 +115,7 @@ function initDragDrop(stage, cfg) {
   window.addEventListener('dragover', (e) => { e.preventDefault(); });
   window.addEventListener('drop', async (e) => {
     e.preventDefault(); depth = 0; ov.hidden = true;
-    if (current === 'start' || state.busy) return;
+    if (current === 'start') return;
     const f = e.dataTransfer?.files?.[0]; if (!f) return;
     if (/\.(txt|md|markdown)$/i.test(f.name) || /^text\//.test(f.type)) { await cfg.importText(f); return; }
     if (f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name)) await stage.loadVideoFile(f);

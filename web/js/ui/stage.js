@@ -73,11 +73,12 @@ export function fit() {
   redraw();
 }
 function updateEmpty() { empty.hidden = !!state.video; }
-export function openPicker() { fileInput.click(); }
+export function openPicker() { if (!state.busy && !state.exporting) fileInput.click(); }
 
 export async function loadVideoFile(file) {
   if (!file.type.startsWith('video/') && !/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)) { notify('Il file scelto non è un video.', 'error'); return; }
-  if (state.video?.url) URL.revokeObjectURL(state.video.url);
+  if (state.busy || state.exporting) { notify('Attendi la fine dell\'operazione in corso prima di cambiare video.', 'warn'); return; }
+  const oldUrl = state.video?.url || null;
   video.pause();
   const url = URL.createObjectURL(file);
   video.src = url;
@@ -86,7 +87,13 @@ export async function loadVideoFile(file) {
       video.onloadedmetadata = res;
       video.onerror = () => rej(new Error('Il browser non riesce a leggere questo video (codec non supportato).'));
     });
-  } catch (e) { notify(e.message, 'error'); URL.revokeObjectURL(url); return; }
+  } catch (e) {   // il video precedente resta valido
+    video.onloadedmetadata = video.onerror = null;
+    notify(e.message, 'error'); URL.revokeObjectURL(url);
+    if (oldUrl) { video.src = oldUrl; video.currentTime = 0; } else video.removeAttribute('src');
+    redraw(); return;
+  }
+  if (oldUrl) URL.revokeObjectURL(oldUrl);
   video.onloadedmetadata = video.onerror = null;
   if (video.readyState < 2) {   // attende il primo frame (max 4 s)
     await new Promise((res) => { const f = () => { video.removeEventListener('loadeddata', f); res(); }; video.addEventListener('loadeddata', f); setTimeout(f, 4000); });
@@ -109,7 +116,7 @@ export async function loadVideoFile(file) {
 
 /** Toglie il video dal progetto (il salvataggio automatico resta: ricaricando lo stesso file torna tutto). */
 export function unloadVideo() {
-  if (!state.video || state.busy) return;
+  if (!state.video || state.busy || state.exporting) return;
   saveNow();
   closeInline(false);
   video.pause();
@@ -139,8 +146,8 @@ function isTextTarget(t) {
   return t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['button', 'checkbox', 'radio'].includes(t.type)) || t.tagName === 'SELECT');
 }
 function onKey(e) {
-  if (isTextTarget(e.target) || $('#app').hidden) return;   // scorciatoie solo nell'editor
-  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!state.busy) undo(); return; }
+  if (isTextTarget(e.target) || $('#app').hidden || state.exporting) return;   // scorciatoie solo nell'editor, mai durante l'export
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) togglePlay(); }
   else if (e.key === 'Escape') { if (state.selectedId) select(null); }

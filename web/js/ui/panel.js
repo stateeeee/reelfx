@@ -8,7 +8,7 @@ import { openPicker, unloadVideo } from './stage.js';
 import { retryServer } from './upload.js';
 
 const $ = (s) => document.querySelector(s);
-let gridBuilt = false, exporting = false, exportUrl = null;
+let gridBuilt = false, exportUrl = null;
 
 const errMsg = (e) => (e instanceof UserError ? e.message : 'Errore: ' + (e && e.message ? e.message : e));
 
@@ -68,8 +68,8 @@ export function buildGrid() {
 }
 
 async function doExport() {
-  if (exporting) return;
-  exporting = true; exportUrl = null; refresh();
+  if (state.exporting) return;
+  state.exporting = true; exportUrl = null; emit('busy');
   const prog = $('#expProg'), st = $('#expStatus'), link = $('#expLink');
   link.hidden = true; prog.hidden = false; prog.value = 0; st.textContent = 'Avvio…';
   try {
@@ -77,17 +77,17 @@ async function doExport() {
     st.textContent = `Export completato (${r.frames} frame). Salvato anche in ~/Movies/ReelFX/`;
     link.href = r.url; link.download = r.name; link.textContent = 'Scarica ' + r.name; link.hidden = false; exportUrl = r.url;
   } catch (e) { st.textContent = 'Export fallito: ' + e.message; prog.hidden = true; }
-  exporting = false; refresh();
+  state.exporting = false; emit('busy');
 }
 
 function refresh() {
   const b = selectedBlock(), busy = !!state.busy;
   $('#srcName').textContent = state.video ? `${state.video.name} (${fmtTime(state.video.duration)})` : 'nessun video';
   $('#btnAspect').textContent = `Canvas ${state.aspect || ''} · cambia`;
-  $('#btnRemoveVideo').disabled = !state.video || busy || exporting;
-  $('#btnClearBlocks').disabled = !state.blocks.length || busy || exporting;
+  $('#btnRemoveVideo').disabled = !state.video || busy || state.exporting;
+  $('#btnClearBlocks').disabled = !state.blocks.length || busy || state.exporting;
   $('#blocksCount').textContent = state.blocks.length ? `(${state.blocks.length})` : '';
-  $('#btnUndo').disabled = !A.canUndo() || busy || exporting;
+  $('#btnUndo').disabled = !A.canUndo() || busy || state.exporting;
   if (document.activeElement !== $('#lang')) $('#lang').value = state.language;
   if (document.activeElement !== $('#txt')) $('#txt').value = state.text;
   // upload / server
@@ -123,7 +123,7 @@ function refresh() {
   }
   $('#btnChange').disabled = !(b && state.selectedTemplate);
   $('#btnChange').title = b && state.selectedTemplate ? 'Applica il template scelto al blocco selezionato' : 'Seleziona un blocco e un template';
-  const canExp = !!state.video && state.blocks.length > 0 && state.serverOk && state.uploadState === 'ok' && !exporting;
+  const canExp = !!state.video && state.blocks.length > 0 && state.serverOk && state.uploadState === 'ok' && !state.exporting;
   $('#btnExport').disabled = !canExp;
   $('#btnExport').title = canExp ? '' : (!state.video ? 'Carica un video' : !state.blocks.length ? 'Genera prima i sottotitoli (Start)' : 'Richiede il server e il video caricato');
 }

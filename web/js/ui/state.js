@@ -16,6 +16,7 @@ export const state = {
   language: 'it',
   text: '',
   playing: false,
+  exporting: false,        // export MP4 in corso (blocca modifiche, rimozione e cambio video)
   busy: null,              // {label, progress|null}
   msg: null,               // {text, kind}
 };

@@ -2,7 +2,7 @@
 import { deps } from './deps.js';
 import { state, setBusy, notify } from './state.js';
 import * as api from '../api.js';
-import { newId, newSeed, setBlocks, syncText } from './actions.js';
+import { newId, newSeed, setBlocks, syncText, checkpoint } from './actions.js';
 
 export class UserError extends Error {}
 
@@ -38,7 +38,7 @@ async function runTranscribe() {
   return api.pollJob(job, (j) => setBusy({ label: stageLabel(j), progress: typeof j.progress === 'number' ? j.progress : null }));
 }
 
-function finish(blocks) {
+function finish(blocks, noCheckpoint = false) {
   const { layout, engine } = deps;
   const D = state.video.duration;
   let bl = layout.finalizeTiming(blocks, D);
@@ -46,7 +46,7 @@ function finish(blocks) {
   setBlocks(bl.map((b) => ({
     id: newId(), text: b.text, start: b.start, end: b.end, templateId: b.templateId,
     position: null, align: null, seed: newSeed(),
-  })));
+  })), { snapshot: !noCheckpoint });
 }
 
 export async function runStart() {
@@ -87,8 +87,9 @@ export async function runAuto() {
     if (!words.length) throw new UserError('Nessuna parola riconosciuta nel video.');
     setBusy({ label: 'Creo i blocchi…', progress: 1 });
     const segs = layout.segmentTranscript(words, { maxWords: 4, maxChars: 24, pauseGap: 0.35 });
+    checkpoint();   // annulla: torna a testo E blocchi di prima
     state.text = segs.map((s) => s.text).join(', ');
-    finish(segs);
+    finish(segs, true);
     syncText();
   } finally { setBusy(null); }
   notify(`Trascrizione completata: ${state.blocks.length} blocchi.`, 'ok');
