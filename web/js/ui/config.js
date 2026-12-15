@@ -1,29 +1,43 @@
-// Vista "Configurazione" (pagina che scorre): formato, video, motore AI, testo/Auto, riepilogo + Start.
-// Usa le stesse azioni dell'editor (actions/generate/stage): nessuna logica duplicata.
+// Vista "Configurazione" (pagina che scorre, come l'HTML di riferimento): canvas (8 formati), video, audio,
+// sottotitoli (manuale/Auto), export (riepilogo + Start). Usa le stesse azioni dell'editor: nessuna logica duplicata.
 import { deps } from './deps.js';
 import { state, on, notify, fmtTime } from './state.js';
 import * as A from './actions.js';
 import { runStart, runAuto, UserError } from './generate.js';
 import { openPicker, unloadVideo } from './stage.js';
 import { retryServer } from './upload.js';
+import { ASPECTS, aspectSize, ratioSvg } from './aspects.js';
+import { setAudioFile, removeAudio, drawWave } from './audio.js';
 
 const $ = (s) => document.querySelector(s);
 const MODE_KEY = 'reelfx:mode';
 let mode = (() => { try { return localStorage.getItem(MODE_KEY) === 'auto' ? 'auto' : 'manual'; } catch (_) { return 'manual'; } })();
-let thumbUrl = null;
+let thumbUrl = null, waveUrl = null, gridKey = '';
 let ctx = null;   // { setAspect, go, view }
 
 const errMsg = (e) => (e instanceof UserError ? e.message : 'Errore: ' + (e && e.message ? e.message : e));
+const lock = () => !!(state.busy || state.exporting);
 
 export function initConfig(context) {
   ctx = context;
-  for (const b of document.querySelectorAll('#cfgAspect [data-aspect]')) b.addEventListener('click', () => ctx.setAspect(b.dataset.aspect));
+  // video
   const drop = $('#cfgDrop');
   drop.addEventListener('click', openPicker);
   drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPicker(); } });
   $('#cfgChange').addEventListener('click', openPicker);
   $('#cfgRemove').addEventListener('click', () => unloadVideo());
-  $('#cfgRetry').addEventListener('click', () => { $('#cfgServerBadge').textContent = 'Verifica…'; retryServer(); });
+  // audio
+  const aIn = $('#audioFileInput'), pickAudio = () => { if (!lock()) aIn.click(); };
+  aIn.addEventListener('change', async () => { const f = aIn.files[0]; aIn.value = ''; if (f) await setAudioFile(f); });
+  $('#cfgAudioDrop').addEventListener('click', pickAudio);
+  $('#cfgAudioDrop').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickAudio(); } });
+  $('#cfgAudioChange').addEventListener('click', pickAudio);
+  $('#cfgAudioRemove').addEventListener('click', () => { stopPreview(); removeAudio(); });
+  const el = $('#cfgAudioEl'), play = $('#cfgAudioPlay');
+  play.addEventListener('click', () => { if (el.paused) el.play().catch(() => {}); else el.pause(); });
+  for (const ev of ['play', 'pause', 'ended']) el.addEventListener(ev, () => play.classList.toggle('playing', !el.paused));
+  new ResizeObserver(() => { if (state.audio && !$('#cfgAudioLoaded').hidden) drawWave($('#cfgWave')); }).observe($('#sec-audio'));
+  // sottotitoli
   for (const b of document.querySelectorAll('#cfgMode [data-mode]')) b.addEventListener('click', () => { mode = b.dataset.mode; try { localStorage.setItem(MODE_KEY, mode); } catch (_) { /* */ } refresh(); });
   $('#cfgTxt').addEventListener('input', (e) => { A.setText(e.target.value); renderChips(); });
   $('#cfgLang').addEventListener('change', (e) => A.setLanguage(e.target.value));
@@ -32,16 +46,20 @@ export function initConfig(context) {
   $('#cfgImport').addEventListener('click', () => txtIn.click());
   txtIn.addEventListener('change', async () => { const f = txtIn.files[0]; txtIn.value = ''; if (f) await importText(f); });
   $('#cfgRunAuto').addEventListener('click', () => generate('auto'));
+  // export
   $('#cfgStart').addEventListener('click', () => (state.blocks.length ? ctx.go('editor') : generate(mode)));
   $('#cfgOpenEditor').addEventListener('click', () => (state.blocks.length ? generate(mode) : ctx.go('editor')));
   $('#cfgToEditor').addEventListener('click', () => ctx.go('editor'));
+  $('#cfgRetry').addEventListener('click', () => { $('#cfgServerLine').textContent = 'Motore AI locale: verifica…'; retryServer(); });
   on((k) => {
-    if (['blocks', 'selection', 'settings', 'video', 'server', 'busy', 'msg', 'text', 'aspect'].includes(k)) refresh();
+    if (['blocks', 'selection', 'settings', 'video', 'server', 'busy', 'msg', 'text', 'aspect', 'audio'].includes(k)) refresh();
   });
   refresh();
 }
 
-/** Importa testo da .txt/.md: ogni riga diventa un blocco (le virgole restano separatori). */
+export function stopPreview() { const el = $('#cfgAudioEl'); if (el && !el.paused) el.pause(); }
+
+/** Importa testo da .txt/.md: ogni riga diventa una frase (le virgole restano separatori). */
 export async function importText(file) {
   if (!/\.(txt|md|markdown|text)$/i.test(file.name) && !/^text\//.test(file.type)) { notify('Importa un file di testo (.txt o .md).', 'warn'); return; }
   let t = await file.text();
@@ -57,9 +75,27 @@ async function generate(m) {
   } catch (e) { notify(errMsg(e), e instanceof UserError ? 'warn' : 'error'); }
 }
 
+function renderGrid() {
+  const v = state.video, key = state.aspect + '|' + (v ? v.width + 'x' + v.height : '');
+  if (key === gridKey) return;
+  gridKey = key;
+  const grid = $('#cfgAspect'); grid.textContent = '';
+  for (const a of ASPECTS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'canvas-card' + (state.aspect === a.id ? ' selected' : ''); b.dataset.aspect = a.id;
+    const icon = document.createElement('div'); icon.className = 'canvas-icon-wrap'; icon.innerHTML = ratioSvg(a);   // SVG statico
+    const name = document.createElement('div'); name.className = 'canvas-name'; name.textContent = a.name;
+    const sub = document.createElement('div'); sub.className = 'canvas-sub';
+    sub.textContent = a.custom && v ? `${v.width}×${v.height}` : a.sub;
+    b.append(icon, name, sub);
+    b.addEventListener('click', () => ctx.setAspect(a.id));
+    grid.appendChild(b);
+  }
+}
+
 function renderChips() {
   const texts = deps.layout ? deps.layout.parseManualText(state.text) : [];
-  $('#cfgCount').textContent = texts.length === 1 ? '1 blocco' : `${texts.length} blocchi`;
+  $('#cfgCount').textContent = texts.length === 1 ? '1 frase' : `${texts.length} frasi`;
   const box = $('#cfgChips'); box.textContent = '';
   for (const [i, t] of texts.slice(0, 200).entries()) {
     const p = document.createElement('span'); p.className = 'phrase-pill';
@@ -69,12 +105,14 @@ function renderChips() {
 }
 
 function badge(el, text, kind) { el.textContent = text; el.className = 'glass-badge' + (kind ? ' ' + kind : ''); }
+const UP = { uploading: ['Upload…', 'warn'], ok: ['Pronto', 'ok'], error: ['Upload fallito', 'err'], noserver: ['Solo anteprima', 'warn'], none: ['', ''] };
 
 function refresh() {
-  const busy = !!state.busy, v = state.video;
-  // formato
-  for (const b of document.querySelectorAll('#cfgAspect [data-aspect]')) b.classList.toggle('selected', b.dataset.aspect === state.aspect);
-  $('#cfgAspectBadge').textContent = state.aspect || '—';
+  const busy = !!state.busy, v = state.video, au = state.audio, L = lock();
+  // canvas
+  renderGrid();
+  const [W, H] = aspectSize(state.aspect, v);
+  $('#cfgAspectBadge').textContent = state.aspect === 'custom' ? `${W}×${H}` : (state.aspect || '—');
   // video
   $('#cfgDrop').hidden = !!v; $('#cfgLoaded').hidden = !v;
   if (v) {
@@ -86,40 +124,39 @@ function refresh() {
     $('#cfgVideoName').textContent = v.name;
     $('#cfgVideoDur').textContent = fmtTime(v.duration);
     $('#cfgVideoRes').textContent = v.width && v.height ? `${v.width}×${v.height}` : '—';
-    const up = { uploading: ['Upload…', 'warn'], ok: ['Sul server', 'ok'], error: ['Upload fallito', 'err'], noserver: ['Solo anteprima', 'warn'], none: ['', ''] }[state.uploadState] || ['', ''];
+    const up = UP[state.uploadState] || UP.none;
     badge($('#cfgUpload'), up[0], up[1]);
     badge($('#cfgVideoBadge'), 'Caricato', 'ok');
   } else {
     if (thumbUrl) { thumbUrl = null; $('#cfgThumb').removeAttribute('src'); $('#cfgThumb').load(); }
     badge($('#cfgVideoBadge'), 'In attesa');
   }
-  const lock = busy || state.exporting;
-  $('#cfgRemove').disabled = lock; $('#cfgChange').disabled = lock;
-  // motore AI
-  const h = state.health, sOk = state.serverOk;
-  badge($('#cfgServerBadge'), sOk == null ? 'Verifica…' : sOk ? 'Attivo' : 'Spento', sOk == null ? '' : sOk ? 'ok' : 'err');
-  for (const el of document.querySelectorAll('[data-eng]')) {
-    const k = el.dataset.eng;
-    if (k === 'server') badge(el, sOk == null ? '…' : sOk ? 'Attivo' : 'Non raggiungibile', sOk == null ? '' : sOk ? 'ok' : 'err');
-    else if (!sOk || !h) badge(el, '—');
-    else if (k === 'whisper' && h.whisper && h.whisperModel === false) badge(el, 'Modello da scaricare', 'warn');
-    else badge(el, h[k] ? 'Pronto' : 'Mancante', h[k] ? 'ok' : 'err');
+  $('#cfgRemove').disabled = L; $('#cfgChange').disabled = L;
+  // audio
+  $('#cfgAudioDrop').hidden = !!au; $('#cfgAudioLoaded').hidden = !au;
+  if (au) {
+    const el = $('#cfgAudioEl');
+    if (waveUrl !== au.url) { waveUrl = au.url; el.src = au.url; requestAnimationFrame(() => drawWave($('#cfgWave'))); }
+    $('#cfgAudioName').textContent = au.name;
+    $('#cfgAudioDur').textContent = fmtTime(au.duration);
+    const st = v ? (state.audioUpload === 'none' && state.uploadState !== 'ok' ? UP[state.uploadState] || UP.none : UP[state.audioUpload] || UP.none) : ['Pronto', 'ok'];
+    badge($('#cfgAudioState'), st[0], st[1]);
+    badge($('#cfgAudioBadge'), 'Caricato', 'ok');
+  } else {
+    if (waveUrl) { waveUrl = null; const el = $('#cfgAudioEl'); el.pause(); el.removeAttribute('src'); el.load(); }
+    badge($('#cfgAudioBadge'), v ? 'Audio del video' : 'In attesa');
   }
-  const missing = sOk && h ? ['ffmpeg', 'demucs', 'whisper'].filter((k) => !h[k]) : [];
-  $('#cfgServerHint').textContent = sOk === false ? 'Avvia "Avvia ReelFX.command" e premi Riprova. Senza server funzionano anteprima ed editing.'
-    : missing.length ? `Manca: ${missing.join(', ')} — riesegui "Installa ReelFX.command".`
-      : h && h.whisperModel === false ? 'Il modello Whisper (~1.6 GB) non è ancora scaricato: lo scarica "Installa ReelFX.command" oppure il primo Auto (serve internet).'
-      : 'Serve per Auto, allineamento del testo all\'audio ed export.';
+  $('#cfgAudioRemove').disabled = L; $('#cfgAudioChange').disabled = L;
   // sottotitoli
   for (const b of document.querySelectorAll('#cfgMode [data-mode]')) b.classList.toggle('active', b.dataset.mode === mode);
   $('#cfgManual').hidden = mode !== 'manual'; $('#cfgAuto').hidden = mode !== 'auto';
   $('#cfgSubsBadge').textContent = mode === 'auto' ? 'Auto' : 'Manuale';
-  if (document.activeElement !== $('#cfgTxt') && $('#cfgTxt').value !== state.text) { $('#cfgTxt').value = state.text; }
+  if (document.activeElement !== $('#cfgTxt') && $('#cfgTxt').value !== state.text) $('#cfgTxt').value = state.text;
   renderChips();
   if (document.activeElement !== $('#cfgLang')) $('#cfgLang').value = state.language;
+  const sOk = state.serverOk;
   $('#cfgRunAuto').disabled = busy || !v || sOk === false;
-  $('#cfgRunAuto').title = !v ? 'Carica prima un video' : sOk === false ? 'Auto richiede il server' : '';
-  // avanzamento + messaggi
+  $('#cfgRunAuto').title = !v ? 'Carica prima un video' : sOk === false ? 'Auto richiede il motore AI locale (server)' : '';
   $('#cfgBusy').hidden = !busy;
   if (busy) {
     $('#cfgBusyLabel').textContent = state.busy.label;
@@ -128,17 +165,26 @@ function refresh() {
     if (p != null) fill.style.width = Math.round(p * 100) + '%';
     $('#cfgBusyPct').textContent = p == null ? '' : Math.round(p * 100) + '%';
   }
-  const m = $('#cfgMsg'); m.hidden = !state.msg; m.textContent = state.msg ? state.msg.text : ''; m.className = 'msg ' + (state.msg ? state.msg.kind : '');
-  // riepilogo
-  $('#sumAspect').textContent = state.aspect === '16:9' ? '16:9 · 1920×1080' : state.aspect === '9:16' ? '9:16 · 1080×1920' : '—';
+  const m = $('#cfgMsg'); m.hidden = !state.msg; m.textContent = state.msg ? state.msg.text : ''; m.className = 'info-glass-box msg ' + (state.msg ? state.msg.kind : '');
+  // export
+  $('#sumAspect').textContent = `${state.aspect === 'custom' ? 'Personalizzato' : state.aspect || '—'} · ${W}×${H}`;
   $('#sumVideo').textContent = v ? `${v.name} (${fmtTime(v.duration)})` : 'Non caricato';
-  $('#sumServer').textContent = sOk == null ? 'Verifica…' : sOk ? 'Attivo' : 'Spento';
-  $('#sumSubs').textContent = state.blocks.length ? `${state.blocks.length} generati` : (mode === 'auto' ? 'Auto' : `Manuale (${deps.layout ? deps.layout.parseManualText(state.text).length : 0})`);
+  $('#sumAudio').textContent = au ? au.name : 'Dal video';
+  const nManual = deps.layout ? deps.layout.parseManualText(state.text).length : 0;
+  $('#sumSubs').textContent = state.blocks.length ? `${state.blocks.length} generati` : mode === 'auto' ? 'Auto' : `Manuale (${nManual})`;
   const has = state.blocks.length > 0;
-  $('#cfgStartLabel').textContent = busy ? state.busy.label : has ? `Apri l'editor (${state.blocks.length} sottotitoli)` : mode === 'auto' ? 'Start · Auto: trascrivi e genera' : 'Start · genera i sottotitoli';
-  $('#cfgStart').disabled = busy || state.exporting;
-  $('#cfgOpenEditor').textContent = has ? 'Rigenera da capo con i template casuali' : 'Apri l\'editor senza generare';
-  $('#cfgOpenEditor').disabled = busy;
+  $('#cfgStartLabel').textContent = busy ? state.busy.label : has ? `Apri l'editor (${state.blocks.length} sottotitoli)` : 'Start Editing Reel';
+  $('#cfgStart').disabled = L;
+  $('#cfgOpenEditor').textContent = has ? 'Rigenera da capo' : 'Apri l\'editor senza generare';
+  $('#cfgOpenEditor').disabled = L;
   $('#cfgToEditor').hidden = !v;
+  const h = state.health;
+  const miss = sOk && h ? ['ffmpeg', 'demucs', 'whisper'].filter((k) => !h[k]) : [];
+  $('#cfgServerLine').textContent = sOk == null ? 'Motore AI locale: verifica…'
+    : sOk === false ? 'Motore AI locale spento: anteprima ed editing funzionano; per Auto, sincronizzazione ed export MP4 avvia "Avvia ReelFX.command".'
+      : miss.length ? `Motore AI locale attivo, ma manca: ${miss.join(', ')} (riesegui "Installa ReelFX.command").`
+        : h && h.whisperModel === false ? 'Motore AI locale attivo · il modello Whisper (~1.6 GB) verrà scaricato al primo Auto.'
+          : 'Motore AI locale attivo · Demucs, Whisper e ffmpeg pronti.';
+  $('#cfgRetry').hidden = sOk === true && !miss.length;
 }
 export { refresh as refreshConfig };

@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 from common import EXPORTS, FFMPEG, OUT_DIR
-from pipeline import source_path
+from pipeline import ext_audio_path, source_path
 
 FRAME_RE = re.compile(r"^f_(\d+)\.png$")
 
@@ -59,6 +59,7 @@ def _run_export(job: str, params: dict, orig_name: str, progress) -> Path:
         out = OUT_DIR / f"{base}_{k}.mp4"
         k += 1
 
+    ext_audio = ext_audio_path(params["id"])   # canzone esterna: sostituisce l'audio del video
     fps_s = f"{fps:.6f}"
     fc = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
           f"fps={fps_s},format=yuv420p[bg];"
@@ -66,9 +67,11 @@ def _run_export(job: str, params: dict, orig_name: str, progress) -> Path:
           f"[bg][ov]overlay=0:0:format=auto:eof_action=pass:repeatlast=0,format=yuv420p[v]")
     cmd = [FFMPEG, "-y", "-v", "error", "-nostats", "-progress", "pipe:1",
            "-protocol_whitelist", "file,pipe", "-i", str(src),
-           "-framerate", fps_s, "-i", str(seq / "o_%06d.png"),
-           "-filter_complex", fc,
-           "-map", "[v]", "-map", "0:a:0?",
+           "-framerate", fps_s, "-i", str(seq / "o_%06d.png")]
+    if ext_audio is not None:
+        cmd += ["-i", str(ext_audio)]
+    cmd += ["-filter_complex", fc,
+           "-map", "[v]", "-map", "2:a:0" if ext_audio is not None else "0:a:0?",
            "-t", f"{dur:.4f}",
            "-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p",
            "-c:a", "aac", "-b:a", "320k",

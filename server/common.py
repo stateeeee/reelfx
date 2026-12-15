@@ -62,3 +62,18 @@ def probe(path: Path) -> dict:
     if abs(rot) in (90, 270):
         w, h = h, w
     return {"duration": dur, "fps": round(fps, 3), "width": w, "height": h, "hasAudio": a is not None}
+
+
+def probe_audio(path: Path) -> dict:
+    """Verifica che il file abbia una traccia audio; ritorna {"duration": secondi}."""
+    import json
+    out = subprocess.run(
+        [FFPROBE, "-v", "error", "-protocol_whitelist", "file,pipe", "-print_format", "json", "-show_streams", "-show_format", str(path)],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    info = json.loads(out)
+    a = next((s for s in info.get("streams", []) if s.get("codec_type") == "audio"), None)
+    if a is None:
+        raise ValueError("Nessuna traccia audio nel file")
+    dur = float(info.get("format", {}).get("duration") or a.get("duration") or 0)
+    return {"duration": dur}

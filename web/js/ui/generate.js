@@ -29,6 +29,8 @@ export function cleanWords(words) {
 async function awaitUpload() {
   if (state.uploadPromise) await state.uploadPromise;
   if (!state.serverId) throw new Error('video non caricato sul server');
+  if (state.audioPromise) await state.audioPromise;
+  if (state.audio && state.audioUpload !== 'ok') throw new Error('traccia audio non caricata sul server');
 }
 
 async function runTranscribe() {

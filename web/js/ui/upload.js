@@ -27,6 +27,7 @@ export function startUpload() {
       if (r.width) v.width = r.width;
       if (r.height) v.height = r.height;
       state.uploadState = 'ok';
+      if (state.audio) await syncAudio();
     } catch (e) {
       state.uploadState = 'error';
       notify('Upload sul server non riuscito: ' + e.message + '. L\'editing funziona, ma Auto/allineamento/export no.', 'warn');
@@ -34,6 +35,23 @@ export function startUpload() {
     emit('server');
   })();
   return state.uploadPromise;
+}
+
+/** Allinea la traccia audio separata sul server (upload o rimozione) per il video caricato. */
+export function syncAudio() {
+  const id = state.serverId, a = state.audio;
+  if (!id) return null;   // verrà inviata dopo l'upload del video
+  state.audioUpload = a ? 'uploading' : 'none'; emit('server');
+  state.audioPromise = (async () => {
+    try {
+      if (a) await api.uploadAudio(id, a.file); else await api.deleteAudio(id);
+      if (state.audio === a && state.serverId === id) state.audioUpload = a ? 'ok' : 'none';
+    } catch (e) {
+      if (state.audio === a) { state.audioUpload = 'error'; notify('Upload della traccia audio non riuscito: ' + e.message, 'warn'); }
+    }
+    emit('server');
+  })();
+  return state.audioPromise;
 }
 
 export async function retryServer() {

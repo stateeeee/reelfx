@@ -24,6 +24,13 @@ def source_path(upload_id: str) -> Optional[Path]:
     return None
 
 
+def ext_audio_path(upload_id: str) -> Optional[Path]:
+    """Traccia audio esterna (la canzone) associata al video, se presente."""
+    for p in (UPLOADS / upload_id).glob("extaudio.*"):
+        return p
+    return None
+
+
 def _run(cmd, env=None, on_pct: Optional[Callable[[float], None]] = None) -> tuple[int, str]:
     """Esegue cmd, legge stderr (barre tqdm separate da \\r) e riporta la percentuale."""
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
@@ -102,7 +109,7 @@ def transcribe(upload_id: str, language: str, progress: ProgressCb) -> dict:
     progress("Estrazione audio", 0.0)
     wav = d / "audio.wav"
     if not wav.exists():
-        extract_wav(src, wav)
+        extract_wav(ext_audio_path(upload_id) or src, wav)
     timings["audio_s"] = round(time.time() - t0, 1)
     progress("Estrazione audio", 0.04)
 

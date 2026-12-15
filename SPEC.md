@@ -37,11 +37,15 @@ Chrome di sistema: `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 ## 2. Flusso utente
 
 0. Interfaccia "Liquid Glass" (Syntech Reel) in tre viste, con cronologia del browser (`#config`, `#editor`; Indietro funziona):
-   **Home** (pulsante "Crea Reel") → **Configurazione** (pagina che scorre: formato 16:9/9:16, carica video con trascina-e-rilascia,
-   stato del motore AI da `/api/health`, testo manuale o Auto, riepilogo + Start) → **Editor** (descritto sotto).
+   **Home** (pulsante "Crea Reel") → **Configurazione** (pagina che scorre, struttura dell'HTML di riferimento: Seleziona Canvas 8 formati in 2×4,
+   Carica Video + Carica Audio (traccia del brano separata, opzionale), Sottotitoli manuale/Auto, Export = riepilogo + Start + stato motore AI) → **Editor**.
+   Stile: `web/css/glass.css` = CSS dell'HTML di riferimento senza modifiche; `web/css/app.css` = adattamenti ed editor.
    In ogni vista: Home; nell'editor anche "Configurazione" (indietro), Annulla (⌘Z, blocchi+testo), Rimuovi video, Elimina tutti.
    `?aspect=16:9|9:16` apre direttamente l'editor (usato dagli E2E). Gli ID degli elementi dell'editor sono invariati.
-1. Formato: **16:9** o **9:16** (sezione "Seleziona Canvas", ricordato in localStorage). Il canvas di output è 1920×1080 oppure 1080×1920.
+1. Formato (`web/js/ui/aspects.js`): 16:9 1920×1080, 9:16 1080×1920, 4:3 1440×1080, 4:5 1080×1350, 5:4 1350×1080, 3:4 1080×1440, 1:1 1080×1080,
+   Personalizzato = forma del video (lato lungo max 1920, pari). Il motore scala i template di larghezza/1920 come il plugin.
+   Traccia audio separata: in anteprima il video è muto e suona la traccia (parte a t=0); sul server `POST/DELETE /api/upload/{id}/audio`
+   (`extaudio.*`), usata da trascrizione ed export al posto dell'audio del video.
 2. Layout: canvas a sinistra (occupa tutta l'altezza), pannello comandi a destra; uno **splitter trascinabile** tra i due.
    Il canvas mantiene l'aspect ratio scelto (letterbox) e si ridimensiona con lo splitter.
 3. Clic sul canvas vuoto → si apre il Finder (input file). Il video viene adattato in modalità *cover* (riempie e ritaglia al centro).

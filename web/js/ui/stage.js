@@ -5,7 +5,7 @@ import { select, setBlockText, deleteBlock, undo, clearHistory } from './actions
 import { loadProject, saveNow } from './project.js';
 
 const $ = (s) => document.querySelector(s);
-let canvas, ctx, box, area, empty, inline, video, fileInput;
+let canvas, ctx, box, area, empty, inline, video, fileInput, aud;
 let pw = 1280, ph = 720, dirty = true, lastLabel = '';
 let editing = null;   // {id, done}
 let onPlayhead = () => {};
@@ -21,6 +21,9 @@ export function initStage() {
   video.playsInline = true; video.preload = 'auto';
   video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
   document.body.appendChild(video);
+  aud = document.createElement('audio');   // traccia audio separata (se caricata): il video diventa muto
+  aud.preload = 'auto'; aud.hidden = true;
+  document.body.appendChild(aud);
 
   new ResizeObserver(fit).observe(area);
   window.addEventListener('resize', fit);
@@ -28,7 +31,8 @@ export function initStage() {
   video.addEventListener('seeked', redraw);
   video.addEventListener('loadeddata', redraw);
   video.addEventListener('play', () => { state.playing = true; emit('play'); });
-  video.addEventListener('pause', () => { state.playing = false; emit('play'); redraw(); });
+  video.addEventListener('pause', () => { state.playing = false; aud.pause(); emit('play'); redraw(); });
+  video.addEventListener('seeked', syncAud);
   video.addEventListener('ended', () => { state.playing = false; emit('play'); redraw(); });
 
   canvas.addEventListener('click', onClick);
@@ -47,6 +51,7 @@ export function initStage() {
   document.addEventListener('keyup', (e) => { if (e.code === 'Space' && !isTextTarget(e.target) && !$('#app').hidden) e.preventDefault(); });
 
   on((kind, data) => {
+    if (kind === 'audio') setAudSource();
     if (kind === 'play') $('#btnPlay').classList.toggle('playing', state.playing);
     if (kind === 'seek') seek(data);
     else if (['blocks', 'selection', 'settings', 'video'].includes(kind)) redraw();
@@ -128,6 +133,19 @@ export function unloadVideo() {
   notify('Video rimosso. Il progetto resta salvato: ricaricando lo stesso file viene ripristinato.', 'ok');
   emit('video'); emit('blocks'); emit('selection'); emit('play');
   redraw();
+}
+function setAudSource() {
+  aud.pause();
+  if (state.audio) { aud.src = state.audio.url; video.muted = true; syncAud(); }
+  else { aud.removeAttribute('src'); aud.load(); video.muted = false; }
+}
+/** Tiene la traccia audio allineata al video (stesso tempo, entro 0,12 s). */
+function syncAud() {
+  if (!state.audio || !aud.src) return;
+  const t = video.currentTime, dur = isFinite(aud.duration) ? aud.duration : Infinity;
+  if (video.paused || t >= dur) { if (!aud.paused) aud.pause(); if (Math.abs(aud.currentTime - Math.min(t, dur)) > 0.05) aud.currentTime = Math.min(t, dur); return; }
+  if (Math.abs(aud.currentTime - t) > 0.12) aud.currentTime = t;
+  if (aud.paused) aud.play().catch(() => {});
 }
 export function pause() { if (video && !video.paused) video.pause(); }
 
@@ -234,6 +252,7 @@ function loop() {
   if (state.video && state.blocks.length && !editing && (video.paused || d < 10)) {
     try { const ct = video.currentTime; if (!warmOne(ct, pw, ph, 3) && video.paused) warmOne(ct, pw, ph); } catch (e) { console.error(e); }
   }
+  if (state.audio && state.video) syncAud();
   if (state.video) {
     const t = video.currentTime, lab = fmtTime(t) + ' / ' + fmtTime(state.video.duration);
     if (lab !== lastLabel) { lastLabel = lab; $('#timeLabel').textContent = lab; }

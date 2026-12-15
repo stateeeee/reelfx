@@ -10,6 +10,8 @@ export async function runExport(onProgress) {
   const v = state.video;
   if (state.uploadPromise) await state.uploadPromise;
   if (!state.serverId) throw new Error('Video non caricato sul server.');
+  if (state.audioPromise) await state.audioPromise;
+  if (state.audio && state.audioUpload !== 'ok') throw new Error('Traccia audio non caricata sul server.');
   const fps = v.fps || 30, dur = v.duration, W = state.W, H = state.H;
   const N = Math.max(1, Math.floor(dur * fps + 1e-6));
   const { job } = await api.exportStart({ id: state.serverId, width: W, height: H, fps, duration: dur });

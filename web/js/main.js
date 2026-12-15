@@ -4,6 +4,7 @@ import { deps } from './ui/deps.js';
 import { state, emit, on, notify } from './ui/state.js';
 import { saveNow } from './ui/project.js';
 import { resetRenderCache } from './ui/render.js';
+import { aspectSize, isAspect } from './ui/aspects.js';
 
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -27,7 +28,7 @@ modulesReady.catch((e) => { console.error(e); bootMsg('Errore nel caricamento de
 if (deps.mock.engine || deps.mock.layout) document.title += ' (mock)';
 
 // ---------------------------------------------------------------- inizializzazione (una volta)
-let stageMod = null, uiPromise = null;
+let stageMod = null, cfgMod = null, uiPromise = null;
 function ensureUI(aspect) {
   if (uiPromise) return uiPromise;
   uiPromise = (async () => {
@@ -39,16 +40,20 @@ function ensureUI(aspect) {
     const panel = await import('./ui/panel.js');
     const split = await import('./ui/splitter.js');
     const up = await import('./ui/upload.js');
-    const cfg = await import('./ui/config.js');
+    const cfg = await import('./ui/config.js'); cfgMod = cfg;
+    const au = await import('./ui/audio.js');
     stage.initStage(); stageMod = stage;
     tl.initTimeline();
     stage.setPlayheadCallback(tl.updatePlayhead);
     split.initSplitter();
-    panel.initPanel(() => { setAspect(state.aspect === '16:9' ? '9:16' : '16:9'); });
+    panel.initPanel(() => { go('config').then(() => $('#sec-canvas').scrollIntoView({ behavior: 'smooth' })); });
     panel.buildGrid();
     cfg.initConfig({ setAspect, go, view: () => current });
-    initDragDrop(stage, cfg);
-    on((k) => { if (k === 'video' && state.video) up.startUpload(); });
+    initDragDrop(stage, cfg, au);
+    on((k) => {
+      if (k === 'video' && state.video) up.startUpload();
+      if (k === 'video' && state.aspect === 'custom') setAspect('custom');   // "Personalizzato" segue la forma del video
+    });
     up.checkServer();
     window.addEventListener('beforeunload', saveNow);
     const rd = await import('./ui/render.js');
@@ -62,8 +67,9 @@ function ensureUI(aspect) {
 }
 
 function setAspect(aspect) {
-  if (aspect !== '16:9' && aspect !== '9:16') return;
-  const [W, H] = aspect === '16:9' ? [1920, 1080] : [1080, 1920];
+  if (!isAspect(aspect)) return;
+  const [W, H] = aspectSize(aspect, state.video);
+  if (state.aspect === aspect && state.W === W && state.H === H) return;
   state.aspect = aspect; state.W = W; state.H = H;
   try { localStorage.setItem(ASPECT_KEY, aspect); } catch (_) { /* quota */ }
   resetRenderCache();
@@ -72,7 +78,7 @@ function setAspect(aspect) {
 }
 
 // ---------------------------------------------------------------- navigazione
-const VIEWS = { start: '#start', config: '#config', editor: '#app' };
+const VIEWS = { start: '#view-landing', config: '#config', editor: '#app' };
 let current = null;
 const viewFromHash = () => ({ '#config': 'config', '#editor': 'editor' })[location.hash] || 'start';
 
@@ -80,11 +86,20 @@ function show(name) {
   if (name === current) return;
   current = name;
   if (stageMod) stageMod.pause();
+  if (cfgMod) cfgMod.stopPreview();
+  const land = $(VIEWS.start);
   for (const [k, sel] of Object.entries(VIEWS)) {
     const el = $(sel), on_ = k === name;
+    if (k === 'start' && !on_ && !el.hidden) {   // uscita della home come nell'HTML di riferimento (dissolvenza + zoom)
+      el.classList.add('exiting');
+      setTimeout(() => { if (current !== 'start') { el.hidden = true; } el.classList.remove('exiting'); }, 420);
+      continue;
+    }
     el.hidden = !on_;
+    el.classList.remove('enter'); void el.offsetWidth;
     el.classList.toggle('enter', on_ && k !== 'start');
   }
+  if (name === 'start') land.classList.remove('exiting');
   if (name === 'editor' && stageMod) requestAnimationFrame(() => stageMod.fit());
   if (name === 'config') $('#config').scrollTop = 0;
 }
@@ -106,7 +121,7 @@ for (const b of document.querySelectorAll('[data-go]')) b.addEventListener('clic
 $('#btnCrea').addEventListener('click', () => go('config'));
 
 // ---------------------------------------------------------------- trascina e rilascia (video ovunque, testo nella textarea)
-function initDragDrop(stage, cfg) {
+function initDragDrop(stage, cfg, au) {
   const ov = $('#dropOverlay');
   let depth = 0;
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
@@ -118,15 +133,18 @@ function initDragDrop(stage, cfg) {
     if (current === 'start') return;
     const f = e.dataTransfer?.files?.[0]; if (!f) return;
     if (/\.(txt|md|markdown)$/i.test(f.name) || /^text\//.test(f.type)) { await cfg.importText(f); return; }
+    // sulla card "Carica Audio" un .mp4 vale come traccia audio; altrove i video sono video
+    const onAudioCard = !!e.target.closest?.('#sec-audio');
+    if (au.isAudioFile(f) && (onAudioCard || !(f.type.startsWith('video/') || /\.(mp4|mov|m4v)$/i.test(f.name)))) { await au.setAudioFile(f); return; }
     if (f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name)) await stage.loadVideoFile(f);
-    else notify('Trascina un file video (MP4, MOV, …) o un testo (.txt).', 'warn');
+    else notify('Trascina un video (MP4, MOV, …), una traccia audio (WAV, MP3, …) o un testo (.txt).', 'warn');
   });
 }
 
 // ---------------------------------------------------------------- avvio
 // scorciatoia per test: ?aspect=9:16 apre direttamente l'editor in quel formato
 const auto = params.get('aspect');
-if (auto === '16:9' || auto === '9:16') {
+if (isAspect(auto)) {
   ensureUI(auto).then(() => { history.replaceState(null, '', '#editor'); show('editor'); }, () => {});
 } else {
   const v = viewFromHash();

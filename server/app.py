@@ -16,13 +16,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import common
-from common import EXPORTS, ROOT, UPLOADS, probe
+from common import EXPORTS, ROOT, UPLOADS, probe, probe_audio
 import export as export_mod
 import pipeline
 
 app = FastAPI(title="ReelFX")
 
 MAX_UPLOAD = 4 * 1024 ** 3   # 4 GB
+MAX_AUDIO = 1024 ** 3        # 1 GB (traccia audio esterna)
 ALLOWED_HOSTS = {"127.0.0.1:8765", "localhost:8765"}
 ALLOWED_ORIGINS = {"http://127.0.0.1:8765", "http://localhost:8765"}
 
@@ -137,6 +138,57 @@ async def upload(file: UploadFile = File(...)):
     UPLOAD_NAMES[uid] = file.filename or "video.mp4"
     (d / "name.txt").write_text(UPLOAD_NAMES[uid], encoding="utf-8")
     return {"id": uid, **info}
+
+
+def _check_upload_id(uid: str) -> Path:
+    if not re.fullmatch(r"[0-9a-f]{12}", uid) or pipeline.source_path(uid) is None:
+        raise HTTPException(404, "Video non trovato: ricaricalo")
+    return UPLOADS / uid
+
+
+def _drop_ext_audio(uid: str, d: Path):
+    """Elimina la traccia esterna e tutti i dati derivati (wav, demucs, whisper, cache trascrizione)."""
+    for p in d.glob("extaudio.*"):
+        p.unlink(missing_ok=True)
+    (d / "audio.wav").unlink(missing_ok=True)
+    shutil.rmtree(d / "demucs", ignore_errors=True)
+    for p in d.glob("whisper_*.json"):
+        p.unlink(missing_ok=True)
+    for p in common.CACHE.glob(f"{uid}_*.json"):
+        p.unlink(missing_ok=True)
+
+
+@app.post("/api/upload/{uid}/audio")
+async def upload_audio(uid: str, file: UploadFile = File(...)):
+    d = _check_upload_id(uid)
+    ext = Path(file.filename or "audio.mp3").suffix.lower() or ".mp3"
+    ext = re.sub(r"[^.\w]", "", ext)[:8] or ".mp3"
+    dst = d / f"extaudio_new{ext}"   # file temporaneo: il precedente resta se il nuovo è invalido
+    size = 0
+    with open(dst, "wb") as f:
+        while chunk := await file.read(1024 * 1024):
+            size += len(chunk)
+            if size > MAX_AUDIO:
+                break
+            f.write(chunk)
+    if size > MAX_AUDIO:
+        dst.unlink(missing_ok=True)
+        raise HTTPException(413, "File troppo grande (max 1 GB)")
+    try:
+        info = probe_audio(dst)
+    except Exception:
+        dst.unlink(missing_ok=True)
+        raise HTTPException(400, "File audio non valido")
+    _drop_ext_audio(uid, d)
+    dst.rename(d / f"extaudio{ext}")
+    return {"ok": True, "duration": info["duration"]}
+
+
+@app.delete("/api/upload/{uid}/audio")
+def delete_audio(uid: str):
+    d = _check_upload_id(uid)
+    _drop_ext_audio(uid, d)
+    return {"ok": True}
 
 
 class TranscribeReq(BaseModel):

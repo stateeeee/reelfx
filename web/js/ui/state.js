@@ -1,9 +1,12 @@
 // Stato globale + bus eventi minimale.
 export const state = {
-  aspect: null,            // '16:9' | '9:16'
+  aspect: null,            // id di ui/aspects.js ('16:9', '9:16', '4:5', …, 'custom')
   W: 1920, H: 1080,
   video: null,             // {name, file, url, duration, width, height, fps}
   serverOk: null,          // null = non verificato, true/false
+  audio: null,             // traccia audio separata {name, file, url, duration} (sostituisce l'audio del video)
+  audioUpload: 'none',     // none | uploading | ok | error
+  audioPromise: null,
   health: null,            // risposta di /api/health {demucs, whisper, ffmpeg}
   serverId: null,
   uploadState: 'none',     // none | uploading | ok | error | noserver
