@@ -4,11 +4,16 @@ App locale per creare reel con sottotitoli animati (template TXTFX). Tutto gira 
 
 **Guida completa (uso, risoluzione problemi, checklist di test): apri [GUIDA.html](GUIDA.html)** con un doppio clic.
 
-## Scaricare l'app (Mac con chip Apple)
-1. Scarica lo ZIP: **https://github.com/stateeeee/reelfx/archive/refs/heads/main.zip** e aprilo (si crea la cartella `reelfx-main`; spostala dove vuoi, ad esempio in Documenti).
-2. Servono Homebrew (https://brew.sh) e, nel Terminale: `brew install python@3.12 ffmpeg`.
-3. Doppio clic su **ReelFX.app** dentro la cartella. Se macOS dice che non può verificare lo sviluppatore: **Impostazioni di Sistema › Privacy e sicurezza › Apri comunque** (oppure tasto destro sull'app › Apri). Alla prima apertura l'app installa Demucs e Whisper (~2 GB, serve internet una volta); poi funziona offline.
-4. Trascina ReelFX.app nel Dock. Tienila nella sua cartella: ha bisogno dei file accanto.
+## Installare l'app (Mac con chip Apple) — un solo comando
+1. Se non hai Homebrew installalo da https://brew.sh.
+2. Apri il **Terminale** e incolla:
+   ```
+   curl -fsSL https://raw.githubusercontent.com/stateeeee/reelfx/main/installa.sh | bash
+   ```
+   Installa Python 3.12 e ffmpeg se mancano, scarica ReelFX in `~/ReelFX`, le librerie e i modelli (Demucs, Whisper ~1.6 GB; serve internet solo ora) e apre **ReelFX.app**. Rilanciato più tardi, **aggiorna** ReelFX tenendo modelli e progetti.
+3. Trascina ReelFX.app (in `~/ReelFX`) nel Dock. Da ora funziona anche offline.
+
+Perché il Terminale e non lo ZIP dal browser: macOS blocca le app scaricate dal browser e non firmate (bisognerebbe passare da Impostazioni › Privacy e sicurezza › Apri comunque); scaricate con `curl` non vengono bloccate.
 
 ## Installazione (una volta sola)
 1. Doppio clic su **Installa ReelFX.command** (crea `.venv`, installa le dipendenze, scarica Whisper ~1.6 GB e Demucs). Serve internet solo qui.

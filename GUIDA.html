@@ -99,11 +99,9 @@
         <li><b>Homebrew</b> (se non ce l'hai): apri il <b>Terminale</b> e incolla il comando da <a href="https://brew.sh" style="color:var(--acc2)">brew.sh</a>.</li>
         <li><b>Python 3.12 e ffmpeg</b>: nel Terminale
           <div class="cmd"><code>brew install python@3.12 ffmpeg</code><button class="copy">Copia</button></div></li>
-        <li><b>Scarica ReelFX</b>: da GitHub (pulsante verde <i>Code › Download ZIP</i>) oppure nel Terminale
-          <div class="cmd"><code>git clone https://github.com/stateeeee/reelfx.git ~/reelfx</code><button class="copy">Copia</button></div></li>
-        <li>Nella cartella di ReelFX fai doppio clic su <b>Installa ReelFX.command</b>. Crea l'ambiente Python e scarica i modelli (Whisper ~1.6 GB, Demucs ~80 MB): ci vogliono alcuni minuti.
-          <div class="note warn">Se macOS dice che il file non può essere aperto: <b>tasto destro › Apri › Apri</b>. Se dice che non è eseguibile, nel Terminale:
-            <div class="cmd"><code>cd ~/reelfx && chmod +x *.command</code><button class="copy">Copia</button></div></div></li>
+        <li><b>Installa ReelFX</b> incollando nel Terminale questo comando: scarica l'app in <code>~/ReelFX</code>, crea l'ambiente Python e scarica i modelli (Whisper ~1.6 GB, Demucs ~80 MB). Ci vogliono alcuni minuti. Rilanciato più tardi, aggiorna l'app.
+          <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/stateeeee/reelfx/main/installa.sh | bash</code><button class="copy">Copia</button></div>
+          <div class="note warn">Non scaricare lo ZIP dal browser: macOS blocca le app non firmate scaricate così. Con il comando qui sopra non succede.</div></li>
         <li>Alla fine si apre <b>ReelFX.app</b>: trascinala nel <b>Dock</b> per averla sempre a portata di mano.</li>
         <li>Se qualcosa non va, fai doppio clic su <b>Diagnosi ReelFX.command</b>: deve finire con <b>"RISULTATO: tutto a posto ✅"</b>. Fa una prova vera di Whisper e Demucs su una frase in italiano.</li>
       </ol>

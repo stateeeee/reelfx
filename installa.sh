@@ -1,0 +1,57 @@
+#!/bin/bash
+# Installa (o aggiorna) ReelFX con un solo comando, su Mac con chip Apple:
+#
+#   curl -fsSL https://raw.githubusercontent.com/stateeeee/reelfx/main/installa.sh | bash
+#
+# Scaricando con curl macOS non mette il blocco "app scaricata da internet" (quarantena), quindi
+# ReelFX.app si apre senza passare dalle Impostazioni di sistema. Cartella: ~/ReelFX (o $REELFX_DIR).
+# Se ReelFX è già installato aggiorna i file e tiene ambiente Python, modelli e progetti.
+set -euo pipefail
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+DEST="${REELFX_DIR:-$HOME/ReelFX}"
+ZIP_URL="${REELFX_ZIP_URL:-https://github.com/stateeeee/reelfx/archive/refs/heads/main.zip}"
+PY312="${REELFX_PY312:-/opt/homebrew/bin/python3.12}"
+say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
+die() { printf '\n❌ %s\n' "$*"; exit 1; }
+
+say "ReelFX — installazione in $DEST"
+[ "$(uname -m)" = "arm64" ] || die "Serve un Mac con chip Apple (M1 o successivi)."
+
+# 1) Homebrew, Python 3.12, ffmpeg
+command -v brew >/dev/null || die "Manca Homebrew. Installalo da https://brew.sh (incolla il comando nel Terminale), poi rilancia questo comando."
+[ -x "$PY312" ] || { say "Installo Python 3.12 (Homebrew)…"; brew install python@3.12; }
+command -v ffmpeg >/dev/null || { say "Installo ffmpeg (Homebrew)…"; brew install ffmpeg; }
+
+# 2) spazio su disco (librerie ~1.2 GB, Whisper ~1.6 GB se non c'è già)
+need=1500
+ls "$HOME/.cache/huggingface/hub/models--mlx-community--whisper-large-v3-turbo" >/dev/null 2>&1 || need=3300
+[ -x "$DEST/.venv/bin/python" ] && need=$((need - 1200))
+free=$(df -m "$HOME" | awk 'NR==2 {print $4}')
+[ "$free" -ge "$need" ] || die "Spazio libero insufficiente: servono circa $((need / 1000 + 1)) GB, liberi $((free / 1000)) GB. Libera spazio e rilancia."
+
+# 3) file dell'app (aggiornamento: .venv e .work restano)
+say "Scarico ReelFX…"
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+curl -fsSL "$ZIP_URL" -o "$TMP/reelfx.zip"
+unzip -q "$TMP/reelfx.zip" -d "$TMP"
+SRC="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+mkdir -p "$DEST"
+find "$DEST" -mindepth 1 -maxdepth 1 ! -name .venv ! -name .work -exec rm -rf {} +
+cp -R "$SRC/." "$DEST/"
+xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
+chmod +x "$DEST"/*.command "$DEST/ReelFX.app/Contents/MacOS/ReelFX"
+
+# 4) ambiente Python con le versioni testate
+cd "$DEST"
+if [ ! -x .venv/bin/python ]; then say "Creo l'ambiente Python…"; "$PY312" -m venv .venv; fi
+say "Installo le librerie (qualche minuto)…"
+.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check -q -r requirements-lock.txt
+
+# 5) modelli (Whisper ~1.6 GB, Demucs ~80 MB): l'unico momento in cui serve internet
+say "Scarico i modelli AI se mancano…"
+(cd server && ../.venv/bin/python prefetch.py)
+mkdir -p .work "$HOME/Movies/ReelFX"
+
+say "✅ ReelFX installato in $DEST — da ora funziona anche senza internet."
+echo "Si apre ReelFX.app: trascinala nel Dock per averla sempre a portata di mano."
+open "$DEST/ReelFX.app" 2>/dev/null || true
