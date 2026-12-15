@@ -21,7 +21,7 @@ reel-app/
   web/js/engine/*.js     motore "AE-lite": interpreta templates.json e disegna su Canvas 2D
   web/templates/templates.json   template compilati (generato da tools/compile_templates.py)
   web/templates/previews/lyricsN.gif   anteprime GIF originali del plugin (N=1..22)
-  web/fonts/*            font dei template (NON versionati: .gitignore)
+  web/fonts/*            font dei template (versionati nel repo)
   web/test/render.html   pagina harness: renderizza un template a un tempo t su canvas trasparente 1920x1080
   tools/aedump/TXT N__id.json   dump COMPLETO da After Effects (fonte di verità, vedi §3)
   tools/gt/TXTN_fKK_tS.png      frame di riferimento renderizzati da AE (1920x1080 RGBA, sfondo trasparente),

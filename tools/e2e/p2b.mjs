@@ -1,0 +1,21 @@
+import { open, loadVideo, waitIdle, sleep, E2E } from './lib.mjs';
+import fs from 'node:fs';
+const file = process.argv[2] || 'v15b.mp4', tag = process.argv[3] || 'p2b';
+const TEXT = process.argv[4] || "corro per la mula, come Obama e Yang, fanno medicare in tutta la città, portami la plata, portami il contante, fano una soffiata, là ci sono già le guardie, ma da quella ratta, chiama il navigante, non c'è più nessuno, quando arriva la volanti, con i miei fratelli";
+const S = await open('9:16', { w: 1500, h: 900 });
+await loadVideo(S, file);
+const id = await S.ev('__reelfx.state.serverId');
+if (process.env.CACHE_FROM) fs.copyFileSync(E2E + `/../cache/${process.env.CACHE_FROM}_it.json`, E2E + `/../cache/${id}_it.json`);
+await S.p.click('#txt'); await S.p.keyboard.type(TEXT, { delay: 1 });
+await S.shot(tag + '-01-typed.png');
+const t0 = Date.now();
+await S.p.click('#btnStart'); await sleep(1500);
+const seen = new Set();
+for (;;) { const b = JSON.parse(await S.ev('JSON.stringify(__reelfx.state.busy)')); if (!b) break; const k = b.label; if (!seen.has(k)) { seen.add(k); console.log(((Date.now()-t0)/1000).toFixed(0)+'s', k); } await sleep(1000); }
+console.log('start s', (Date.now() - t0) / 1000, '|', await S.ev("document.querySelector('#msgBar').textContent"));
+const blocks = JSON.parse(await S.ev('JSON.stringify(__reelfx.state.blocks.map(b=>({t:b.text,s:b.start,e:b.end,tpl:b.templateId})))'));
+fs.writeFileSync(E2E + `/${tag}-blocks.json`, JSON.stringify({ id, blocks }, null, 1));
+for (const b of blocks) console.log(b.s.toFixed(2) + '-' + b.e.toFixed(2), b.tpl, b.t);
+await S.shot(tag + '-02-after-start.png');
+console.log('ERR', JSON.stringify(S.errors));
+await S.b.close();

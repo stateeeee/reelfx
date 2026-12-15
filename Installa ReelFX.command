@@ -10,7 +10,8 @@ if [ ! -x .venv/bin/python ]; then
   "$PY" -m venv .venv
 fi
 .venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install -r requirements.txt
+# versioni esatte testate (requirements-lock.txt); requirements.txt = dipendenze dirette
+.venv/bin/python -m pip install -r requirements-lock.txt
 command -v ffmpeg >/dev/null || echo "ATTENZIONE: ffmpeg non trovato (brew install ffmpeg)."
 mkdir -p .work "$HOME/Movies/ReelFX"
 (cd server && ../.venv/bin/python prefetch.py)

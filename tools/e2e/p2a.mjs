@@ -1,0 +1,15 @@
+import { open, loadVideo, waitIdle, sleep, E2E } from './lib.mjs';
+import fs from 'node:fs';
+const S = await open('9:16', { w: 1500, h: 900 });
+await loadVideo(S, 'v15.mp4');
+const id = await S.ev('__reelfx.state.serverId');
+console.log('id', id, await S.ev('JSON.stringify(__reelfx.state.video && {w:__reelfx.state.video.width,h:__reelfx.state.video.height,d:__reelfx.state.video.duration})'));
+const t0 = Date.now();
+await S.p.click('#btnAuto'); await sleep(1500); await waitIdle(S);
+console.log('auto s', (Date.now() - t0) / 1000, await S.ev("document.querySelector('#msgBar').textContent"));
+console.log('text', await S.ev('__reelfx.state.text'));
+fs.writeFileSync(E2E + '/p2a-blocks.json', await S.ev('JSON.stringify(__reelfx.state.blocks)'));
+await S.shot('p2a-auto.png');
+console.log('ERR', JSON.stringify(S.errors));
+await S.b.close();
+console.log('ID', id);

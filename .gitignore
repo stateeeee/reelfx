@@ -1,7 +1,6 @@
 .venv/
 .work/
 node_modules/
-web/fonts/
 tools/gt/
 __pycache__/
 *.pyc

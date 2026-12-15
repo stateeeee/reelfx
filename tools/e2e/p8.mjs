@@ -1,0 +1,10 @@
+import { open, quickAuto, sleep } from './lib.mjs';
+const CID = process.argv[2];
+const S = await open('9:16', { w: 1440, h: 800 }); const { p, ev } = S;
+await quickAuto(S, 'v15b.mp4', CID);
+await ev(`new Promise(r=>{const v=document.querySelector('video'); v.onseeked=()=>setTimeout(r,250); v.currentTime=8.0;})`);
+const pt = JSON.parse(await ev(`(()=>{const c=document.querySelector('#stage'),r=c.getBoundingClientRect();const b=__reelfx.state.blocks.find(b=>b.start<=8&&b.end>8);const bb=__reelfx.bboxOf(b,c.width,c.height);return JSON.stringify({x:r.left+(bb.x+bb.w/2)*r.width/c.width,y:r.top+(bb.y+bb.h/2)*r.height/c.height})})()`));
+await p.mouse.click(pt.x, pt.y); await sleep(500);
+await S.shot('p8-916-selected.png');
+console.log(await ev('JSON.stringify({sel:__reelfx.state.selectedId})'), 'ERR', JSON.stringify(S.errors));
+await S.b.close();

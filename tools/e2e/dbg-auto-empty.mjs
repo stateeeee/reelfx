@@ -1,0 +1,10 @@
+import { open, loadVideo, sleep, E2E } from './lib.mjs';
+import fs from 'node:fs';
+const S = await open('9:16'); const { p, ev } = S;
+await loadVideo(S, 'v15.mp4');
+const id = await ev('__reelfx.state.serverId');
+fs.copyFileSync(E2E + '/../cache/b38fb6868703_it.json', E2E + `/../cache/${id}_it.json`);
+await p.click('#btnAuto'); await sleep(2500);
+console.log('msg:', await ev("document.querySelector('#msgBar').textContent"), '| class', await ev("document.querySelector('#msgBar').className"), '| blocks', await ev('__reelfx.state.blocks.length'));
+console.log('ERR', JSON.stringify(S.errors));
+await S.b.close();

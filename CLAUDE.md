@@ -1,0 +1,43 @@
+# ReelFX — contesto per Claude
+
+App web **locale** (Mac M1, 8 GB) per creare reel da clip di 15/30 s con sottotitoli animati **identici ai 22 template del plugin After Effects TXTFX**. Utente: videomaker di videoclip trap italiani. Interfaccia e risposte **in italiano**. Funzionale > bella.
+Contratto tecnico dettagliato: **SPEC.md** (leggilo prima di toccare motore, layout, server o UI). Uso: README.md.
+Repo: https://github.com/stateeeee/reelfx (pubblico, branch `main`).
+
+## Preferenze dell'utente
+- Ruolo richiesto: Claude orchestratore; usare modelli più economici (Sonnet/Haiku) per i task semplici.
+- **Mai sostituire font**: se manca un font va trovato e scaricato/estratto, non rimpiazzato.
+- Ha installate le skill "Everything Claude Code" (prefisso `ecc:`).
+
+## Requisiti originali (tutti implementati)
+Schermata iniziale 16:9 / 9:16 → canvas a sinistra a tutta altezza, pannello comandi a destra, splitter tra i due. Clic sul canvas = Finder per caricare il video. Pannello dall'alto: Source, textarea (virgole = blocchi), **Auto** (separa voce, trascrive, piazza sottotitoli), griglia dei 22 template, posizione Alto/Centro/Basso, allineamento Sinistra/Centro/Destra, **Start** (genera tutto con template casuali), **Change** (seleziona sottotitolo sul canvas → template → Change). Testo modificabile con doppio clic sul canvas.
+
+## Comandi
+- Avvio: `.venv/bin/python server/app.py` → http://127.0.0.1:8765 (oppure "Avvia ReelFX.command"). Non usare `uvicorn server.app:app`.
+- Installazione da zero: "Installa ReelFX.command" (Python 3.12 Homebrew, `requirements-lock.txt`, modelli). ffmpeg da Homebrew.
+- Test layout: `node --test "web/js/layout/test/*.test.mjs"` (20/20).
+- Fedeltà vs After Effects: `.venv/bin/python tools/harness/compare.py --tpl all --render` (~1:20, serve `tools/gt/`, vedi sotto). IoU medio attuale **0.931** (peggiori: txt5 0.78, txt10 0.81, txt9 0.87, txt20 0.89). Non deve scendere.
+- Benchmark motore: `web/test/bench.html` / `tools/harness/bench.mjs`. Preview ≤ 16 ms/frame.
+- Harness Node: `cd tools/harness && npm install` (puppeteer-core, usa il Chrome di sistema).
+- E2E (puppeteer, video reale): script in `tools/e2e/` (p1a…p9, `lib.mjs`). Usavano clip in `.work/e2e/` (h30.mp4 16:9 30 s, v15b.mp4 9:16 15 s, ritagliate da un video Bora Bora dell'utente: non nel repo).
+- Pagine debug: `?mock=1`, `?mock=engine`, `?aspect=9:16`; in console `window.__reelfx`.
+- macOS non ha `timeout`: usare `perl -e 'alarm N; exec @ARGV' cmd…`.
+
+## Architettura in breve
+- `server/` FastAPI: upload, `/api/transcribe` (ffmpeg → Demucs htdemucs su **CPU**, MPS non funziona con torch 2.5.1 → mlx-whisper large-v3-turbo, word timestamps), export (PNG overlay dal browser + ffmpeg H.264 CRF16 + AAC 320k → `~/Movies/ReelFX/`). Accetta solo Host/Origin 127.0.0.1/localhost:8765, upload ≤ 4 GB, pulizia file temporanei > 24 h all'avvio.
+- `web/js/engine/` motore "AE-lite" Canvas 2D: interpreta `web/templates/templates.json` (keyframe con easing AE, bezier spaziali, text animator/range/expression selector, espressioni tradotte, motion blur, effetti in `effects.js`). `drawInstance(..., {quality:'preview'|'final'})`. Adattamento automatico dei testi lunghi (FIT, scala min 45%). Blocchi più corti del template: intro accelerata entro il 55% del blocco (`OPTIONS.compressShort`, SPEC §7).
+- `web/js/layout/` funzioni pure: segmentazione, allineamento testo↔audio (Needleman-Wunsch fuzzy), assegnazione template (PRNG mulberry32).
+- `web/js/ui/` UI; autosave in localStorage `reelfx:project:<nome>`.
+- `tools/compile_templates.py`: `tools/aedump/*.json` → `web/templates/templates.json` (deterministico).
+- `web/fonts/`: font dei template, nomi esatti referenziati da templates.json (non rinominare).
+
+## Dati da After Effects
+- Plugin originale: `~/Library/Application Support/Adobe/CEP/extensions/TXTFX` (`assets/TXTFX.aep`, GIF anteprime). Il plugin mette le parole separate da virgola nei primi 4 layer testo e scala la comp di larghezzaComp/1920.
+- Dump dei template: `tools/aedump/` (generati con `tools/ae/dump_full.jsx`). Frame di confronto (700 PNG 1920x1080 RGBA premoltiplicati, ogni 1/12 s) generati con `tools/ae/gt.jsx` in `tools/gt/`: **non versionati**, presenti solo sul Mac dell'utente (rigenerabili).
+- Eseguire script in AE: `osascript -e 'tell application id "com.adobe.AfterEffects.application" to DoScriptFile (POSIX file "/percorso/script.jsx")'`. Restituisce sempre 0/1 → l'output va scritto su file. Serve "Consenti agli script di scrivere i file e accedere alla rete" (AE › Impostazioni › Script ed espressioni). `comp.saveFrameToPng` è asincrono e usa `resolutionFactor` (impostare [1,1]).
+
+## Limiti noti
+- Ordine casuale delle lettere (txt5 e altri) non riproducibile come in AE.
+- Whisper non capisce ritornelli cantati/effettati → avviso + distribuzione uniforme.
+- Export lento se la finestra del browser è nascosta (Chrome rallenta le pagine in background).
+- In 9:16 i sottotitoli sono piccoli perché, come nel plugin, la comp è scalata di 1080/1920.

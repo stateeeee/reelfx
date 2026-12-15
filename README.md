@@ -6,15 +6,11 @@ App locale per creare reel con sottotitoli animati (template TXTFX). Tutto gira 
 1. Doppio clic su **Installa ReelFX.command** (crea `.venv`, installa le dipendenze, scarica Whisper ~1.6 GB e Demucs). Serve internet solo qui.
 2. Se macOS blocca il file: tasto destro > Apri.
 
-## Font (non inclusi nel repository)
-I font hanno licenze proprie e non sono nel repo. Copia in `web/fonts/` questi file, con esattamente questi nomi (sono quelli usati dal plugin TXTFX / dal sistema macOS):
+## Font
+I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenziati da `web/templates/templates.json`). Non rinominarli.
 
-| File in `web/fonts/` | Origine |
-|---|---|
-| `Akira Expanded Super Bold.ttf`, `Sloop-ScriptThree.ttf`, `anton.ttf`, `playfair-display.black.ttf`, `Lato-BlackItalic.ttf`, `Inter-Bold.otf`, `Inter-Italic[opsz,wght].ttf`, `Arial Bold.ttf` | cartella font del plugin TXTFX / `~/Library/Fonts` |
-| `Arial Black.ttf` | `/System/Library/Fonts/Supplemental/Arial Black.ttf` |
-| `Impact (macOS 5.00x).ttf` | copia di `/System/Library/Fonts/Supplemental/Impact.ttf` |
-| `GillSans-UltraBold (GillSans.ttc).ttf` | estratto da `/System/Library/Fonts/Supplemental/GillSans.ttc` con `tools/harness/extract_ttc_face.py` |
+## Ambiente Python
+`.venv` non è nel repo (1 GB, file > 100 MB non accettati da GitHub). `Installa ReelFX.command` lo ricrea con le versioni esatte di `requirements-lock.txt` (Python 3.12, Homebrew) e scarica i modelli (Whisper large-v3-turbo ~1.6 GB in `~/.cache/huggingface`, htdemucs).
 
 ## Uso
 1. Doppio clic su **Avvia ReelFX.command**: si apre `http://127.0.0.1:8765`. Chiudi la finestra del terminale per fermare il server.

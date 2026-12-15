@@ -1,0 +1,14 @@
+import { open, quickAuto, sleep } from './lib.mjs';
+const S = await open('16:9'); const { p, ev } = S;
+await quickAuto(S);
+await ev(`new Promise(r=>{const v=document.querySelector('video'); v.onseeked=()=>setTimeout(r,250); v.currentTime=2.9;})`);
+await sleep(300);
+const pt = JSON.parse(await ev(`(()=>{const c=document.querySelector('#stage'),r=c.getBoundingClientRect();const b=__reelfx.state.blocks[3];const bb=__reelfx.bboxOf(b,c.width,c.height);return JSON.stringify({x:r.left+(bb.x+bb.w/2)*r.width/c.width,y:r.top+(bb.y+bb.h/2)*r.height/c.height})})()`));
+await ev(`window.__log=[];for(const t of ['click','dblclick','mousedown','mouseup'])document.querySelector('#stage').addEventListener(t,e=>__log.push(t+':'+e.detail));const i=document.querySelector('#inlineEdit');i.addEventListener('blur',()=>__log.push('blur'));i.addEventListener('focus',()=>__log.push('focus'))`);
+await p.mouse.click(pt.x, pt.y, { clickCount: 2 }); await sleep(400);
+console.log(await ev('JSON.stringify(__log)'), 'hidden', await ev('document.querySelector("#inlineEdit").hidden'));
+await ev('__log.length=0');
+await p.mouse.move(pt.x, pt.y);
+await p.mouse.down({ clickCount: 1 }); await p.mouse.up({ clickCount: 1 }); await p.mouse.down({ clickCount: 2 }); await p.mouse.up({ clickCount: 2 }); await sleep(400);
+console.log(await ev('JSON.stringify(__log)'), 'hidden', await ev('document.querySelector("#inlineEdit").hidden'));
+await S.b.close();
