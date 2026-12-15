@@ -1,4 +1,4 @@
-"""Passo 3: icona macOS dalla variante scelta. Uso: icona.py 30  (opacità %)
+"""Passo 3: icona macOS dalla variante scelta. Uso: icona.py 80  (opacità %)
 Angoli trasparenti (fuori dalla cornice), margini standard Apple (riquadro ~86% della tela 1024),
 scrive ReelFX.app/Contents/Resources/ReelFX.icns e logo/reelfx-icona.png."""
 import os, sys
@@ -6,7 +6,7 @@ import numpy as np, cv2
 from PIL import Image
 from scipy import ndimage as ndi
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.join(HERE, '..', '..'); OUT = os.path.join(ROOT, '.work', 'logo')
-v = int(sys.argv[1]) if len(sys.argv) > 1 else 30
+v = int(sys.argv[1]) if len(sys.argv) > 1 else 80
 im = np.asarray(Image.open(os.path.join(OUT, f'logo_{v}.png')).convert('RGB')).astype(np.float32)
 lum = im.max(axis=2)
 # fuori = nero collegato ai bordi della tela

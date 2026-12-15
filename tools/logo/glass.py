@@ -1,6 +1,6 @@
-"""Passo 2: scritta "reel" in vetro liquido gonfiato (volume, rifrazione, riflessi della cornice, luci speculari)
-sopra .work/logo/sfondo.png. Vetro trasparente con bianco all'opacità data: al 15% (scelta dell'utente) risulta
-grigio quasi nero, visibile per riflessi e luci. Uso: glass.py [opacità,...] es. glass.py 0.10,0.15,0.20 → .work/logo/logo_<NN>.png"""
+"""Passo 2: scritta "REEL" in vetro liquido gonfiato (volume, rifrazione, riflessi della cornice, luci speculari)
+sopra .work/logo/sfondo.png, centrata sul riquadro. Bianco all'opacità data: l'utente ha scelto 0.80 (bianca e
+ben visibile; al 15% risultava grigia). Uso: glass.py [opacità,...] es. glass.py 0.65,0.80,0.95 → .work/logo/logo_<NN>.png"""
 import os, sys
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont
@@ -8,7 +8,7 @@ from scipy import ndimage as ndi
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, '..', '..', '.work', 'logo')
 FONT = os.path.join(HERE, 'Nunito-Black.ttf')
 TEXT = 'REEL'
-OPAC = [float(a) for a in (sys.argv[1] if len(sys.argv) > 1 else '0.15').split(',')]
+OPAC = [float(a) for a in (sys.argv[1] if len(sys.argv) > 1 else '0.80').split(',')]
 bg1 = cv2.imread(os.path.join(OUT, 'sfondo.png'))[..., ::-1].astype(np.float32) / 255   # RGB
 S0 = bg1.shape[0]; K = 2; S = S0 * K
 bg = cv2.resize(bg1, (S, S), interpolation=cv2.INTER_CUBIC)
