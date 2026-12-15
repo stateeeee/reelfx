@@ -2,10 +2,22 @@
 import * as api from '../api.js';
 import { state, emit, notify } from './state.js';
 
+let watchTimer = null;
+/** Verifica il server. Se non risponde lo ricontrolla da solo ogni 3 s (es. pagina aperta prima che il server
+ *  fosse pronto, o server riavviato): appena torna, il video già scelto viene caricato senza fare nulla. */
 export async function checkServer() {
-  try { state.health = await api.health(); state.serverOk = true; }
+  try { state.health = await api.health(5000); state.serverOk = true; }
   catch (_) { state.serverOk = false; state.health = null; }
   emit('server');
+  if (!state.serverOk && !watchTimer) {
+    watchTimer = setInterval(async () => {
+      if (state.serverOk) { clearInterval(watchTimer); watchTimer = null; return; }
+      try { state.health = await api.health(4000); } catch (_) { return; }
+      clearInterval(watchTimer); watchTimer = null;
+      state.serverOk = true; emit('server');
+      if (state.video && !state.serverId && state.uploadState !== 'uploading') startUpload();
+    }, 3000);
+  }
   return state.serverOk;
 }
 

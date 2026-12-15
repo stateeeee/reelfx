@@ -2,6 +2,7 @@
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -15,6 +16,20 @@ OUT_DIR = Path.home() / "Movies" / "ReelFX"
 
 for _d in (UPLOADS, CACHE, EXPORTS):
     _d.mkdir(parents=True, exist_ok=True)
+LOG = WORK / "reelfx.log"
+
+
+def log(msg: str) -> None:
+    """Diagnostica: append in .work/reelfx.log (troncato oltre 2 MB) e sul terminale."""
+    line = time.strftime("%Y-%m-%d %H:%M:%S ") + msg.rstrip() + "\n"
+    print(line, end="", flush=True)
+    try:
+        if LOG.exists() and LOG.stat().st_size > 2 * 1024 ** 2:
+            LOG.write_text(LOG.read_text(encoding="utf-8", errors="replace")[-512 * 1024:], encoding="utf-8")
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(line)
+    except OSError:
+        pass
 
 
 def find_bin(name: str) -> str:

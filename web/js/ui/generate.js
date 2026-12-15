@@ -3,6 +3,7 @@ import { deps } from './deps.js';
 import { state, setBusy, notify } from './state.js';
 import * as api from '../api.js';
 import { newId, newSeed, setBlocks, syncText, checkpoint } from './actions.js';
+import { checkServer, startUpload, syncAudio } from './upload.js';
 
 export class UserError extends Error {}
 
@@ -26,18 +27,45 @@ export function cleanWords(words) {
   });
 }
 
-async function awaitUpload() {
-  if (state.uploadPromise) await state.uploadPromise;
-  if (!state.serverId) throw new Error('video non caricato sul server');
-  if (state.audioPromise) await state.audioPromise;
-  if (state.audio && state.audioUpload !== 'ok') throw new Error('traccia audio non caricata sul server');
+/** Server acceso? Se all'apertura della pagina non rispondeva, riprova adesso invece di arrendersi. */
+async function ensureServer() {
+  if (state.serverOk) return true;
+  setBusy({ label: 'Cerco il motore AI locale…', progress: null });
+  return checkServer();
 }
 
-async function runTranscribe() {
-  await awaitUpload();
+/** Video (e traccia audio) caricati sul server; se l'upload era fallito o mancava il server, riprova. */
+async function awaitUpload(force = false) {
+  if (state.uploadPromise) await state.uploadPromise;
+  if (force || !state.serverId) {
+    setBusy({ label: 'Carico il video sul motore AI…', progress: null });
+    await startUpload();
+  }
+  if (!state.serverId) throw new Error('il video non è stato caricato sul motore AI' + (state.uploadState === 'noserver' ? ' (server spento)' : ''));
+  if (state.audio && state.audioUpload !== 'ok') { if (state.audioPromise) await state.audioPromise; if (state.audioUpload !== 'ok') await syncAudio(); }
+  if (state.audio && state.audioUpload !== 'ok') throw new Error('traccia audio non caricata sul motore AI');
+}
+
+async function transcribeOnce() {
   setBusy({ label: 'Carico il video…', progress: 0 });
   const { job } = await api.transcribe(state.serverId, state.language);
   return api.pollJob(job, (j) => setBusy({ label: stageLabel(j), progress: typeof j.progress === 'number' ? j.progress : null }));
+}
+
+/** Trascrizione con ripresa automatica: se il server è stato riavviato (video o job persi) ricarica e riprova una volta. */
+async function runTranscribe() {
+  await awaitUpload();
+  try { return await transcribeOnce(); }
+  catch (e) {
+    const lostVideo = /Video non trovato/i.test(e.message), lostJob = e.code === 'job-lost';
+    if (e instanceof TypeError && !(await checkServer())) {   // fetch fallita: server chiuso nel frattempo
+      throw new UserError('Il motore AI locale si è chiuso: riapri "Avvia ReelFX.command" e premi di nuovo Start.');
+    }
+    if (!lostVideo && !lostJob && !(e instanceof TypeError)) throw e;
+    await checkServer();
+    await awaitUpload(lostVideo);
+    return transcribeOnce();
+  }
 }
 
 function finish(blocks, noCheckpoint = false) {
@@ -60,7 +88,7 @@ export async function runStart() {
   let blocks = null, note = '';
   setBusy({ label: 'Preparo i blocchi…', progress: null });
   try {
-    if (state.serverOk) {
+    if (await ensureServer()) {
       try {
         const res = await runTranscribe();
         const words = cleanWords(res && res.words);
@@ -82,11 +110,16 @@ export async function runStart() {
 export async function runAuto() {
   const { layout } = deps;
   if (!state.video) throw new UserError('Carica prima un video.');
-  if (!state.serverOk) throw new UserError('Auto richiede il server (Demucs + Whisper), che non risponde. Avvia il server e premi "Riprova".');
+  let res;
   try {
-    const res = await runTranscribe();
+    if (!(await ensureServer())) {
+      throw new UserError('Il motore AI locale non risponde: fai doppio clic su "Avvia ReelFX.command" (lascia aperta la finestra del Terminale). ReelFX se ne accorge da solo: poi premi di nuovo Start.');
+    }
+    res = await runTranscribe();
     const words = cleanWords(res.words).map((w) => ({ ...w, word: String(w.word).replace(/[,;]+/g, '').trim() })).filter((w) => w.word);
-    if (!words.length) throw new UserError('Nessuna parola riconosciuta nel video.');
+    if (!words.length) {
+      throw new UserError('Nessuna parola riconosciuta nell\'audio (es. ritornello molto effettato o solo beat). Passa a "Manual", scrivi il testo e premi Start: le frasi verranno allineate all\'audio.');
+    }
     setBusy({ label: 'Creo i blocchi…', progress: 1 });
     const segs = layout.segmentTranscript(words, { maxWords: 4, maxChars: 24, pauseGap: 0.35 });
     checkpoint();   // annulla: torna a testo E blocchi di prima
@@ -94,5 +127,5 @@ export async function runAuto() {
     finish(segs, true);
     syncText();
   } finally { setBusy(null); }
-  notify(`Trascrizione completata: ${state.blocks.length} blocchi.`, 'ok');
+  notify(`Trascrizione completata: ${state.blocks.length} blocchi.` + (res && res.warning ? ` (${res.warning})` : ''), res && res.warning ? 'warn' : 'ok');
 }

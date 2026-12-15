@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReelFX — Guida all'uso e ai test</title>
+<style>
+  :root {
+    --bg: #0b0c10; --card: rgba(255,255,255,.055); --line: rgba(255,255,255,.11);
+    --text: #eceef3; --muted: #9aa1ad; --acc: #8b7bff; --acc2: #35d0ba; --ok: #3ddc84; --warn: #ffc24b; --err: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; color: var(--text);
+    background: radial-gradient(1200px 600px at 10% -10%, rgba(139,123,255,.22), transparent 60%),
+                radial-gradient(900px 500px at 100% 0%, rgba(53,208,186,.14), transparent 60%), var(--bg); min-height: 100vh; }
+  .wrap { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 32px; max-width: 1180px; margin: 0 auto; padding: 32px 24px 80px; }
+  nav { position: sticky; top: 24px; align-self: start; }
+  nav .brand { font-weight: 800; font-size: 20px; letter-spacing: -.02em; margin-bottom: 4px; }
+  nav .brand span { background: linear-gradient(90deg, var(--acc), var(--acc2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  nav .sub { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+  nav a { display: block; color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: 8px; font-size: 14px; }
+  nav a:hover { color: var(--text); background: var(--card); }
+  main { min-width: 0; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 26px 28px; margin-bottom: 22px; backdrop-filter: blur(14px); }
+  h1 { font-size: 34px; letter-spacing: -.03em; margin: 0 0 6px; line-height: 1.15; }
+  h2 { font-size: 22px; letter-spacing: -.02em; margin: 0 0 14px; }
+  h3 { font-size: 16px; margin: 22px 0 8px; }
+  p { margin: 8px 0; }
+  .lead { color: var(--muted); font-size: 16px; max-width: 760px; }
+  ol, ul { padding-left: 22px; margin: 8px 0; }
+  li { margin: 5px 0; }
+  b, strong { color: #fff; }
+  kbd { font: 12px ui-monospace, Menlo, monospace; background: rgba(255,255,255,.1); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; padding: 1px 6px; }
+  code { font: 13px ui-monospace, Menlo, monospace; background: rgba(255,255,255,.08); padding: 1px 6px; border-radius: 6px; }
+  .cmd { display: flex; align-items: center; gap: 10px; background: #050608; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 10px 0; }
+  .cmd code { background: none; padding: 0; flex: 1; overflow-x: auto; white-space: pre; color: #d6dbff; }
+  .copy { flex: none; border: 1px solid var(--line); background: rgba(255,255,255,.07); color: var(--text); border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+  .copy:hover { background: rgba(255,255,255,.14); }
+  .note { border-left: 3px solid var(--acc); background: rgba(139,123,255,.09); padding: 10px 14px; border-radius: 0 10px 10px 0; margin: 12px 0; }
+  .note.warn { border-color: var(--warn); background: rgba(255,194,75,.08); }
+  .note.ok { border-color: var(--ok); background: rgba(61,220,132,.08); }
+  .steps { counter-reset: s; list-style: none; padding: 0; }
+  .steps > li { counter-increment: s; position: relative; padding-left: 42px; margin: 14px 0; }
+  .steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--acc), var(--acc2)); color: #0b0c10; font-weight: 800; display: grid; place-items: center; font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .pill { display: inline-block; font-size: 12px; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+  /* checklist */
+  .progress { display: flex; align-items: center; gap: 12px; margin: 6px 0 14px; }
+  .bar { flex: 1; height: 8px; background: rgba(255,255,255,.08); border-radius: 99px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--acc), var(--acc2)); transition: width .25s; }
+  .test { display: grid; grid-template-columns: 26px 1fr; gap: 10px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+  .test:last-child { border-bottom: 0; }
+  .test input { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--ok); cursor: pointer; }
+  .test .t { font-weight: 600; }
+  .test .exp { color: var(--muted); font-size: 14px; }
+  .test.done .t { color: var(--ok); }
+  .btnrow { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .btn { border: 1px solid var(--line); background: rgba(255,255,255,.07); color: var(--text); border-radius: 10px; padding: 8px 14px; cursor: pointer; font-size: 14px; text-decoration: none; }
+  .btn.primary { background: linear-gradient(135deg, var(--acc), #6c5cf0); border-color: transparent; color: #fff; font-weight: 600; }
+  @media (max-width: 860px) { .wrap { grid-template-columns: 1fr; } nav { position: static; } .grid2 { grid-template-columns: 1fr; } }
+  @media print { nav, .copy, .btnrow { display: none; } body { background: #fff; color: #000; } section { border-color: #ccc; } .wrap { display: block; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <div class="brand">Reel<span>FX</span></div>
+    <div class="sub">Guida all'uso e ai test</div>
+    <a href="#cosa">Cos'è</a>
+    <a href="#installa">1 · Installazione</a>
+    <a href="#avvio">2 · Avvio</a>
+    <a href="#uso">3 · Creare un reel</a>
+    <a href="#editor">4 · Editor</a>
+    <a href="#ai">5 · Ai Analysis</a>
+    <a href="#problemi">6 · Se qualcosa non va</a>
+    <a href="#test">7 · Checklist di test</a>
+    <a href="#tecnici">8 · Test tecnici</a>
+    <a href="#file">9 · Dove sono i file</a>
+  </nav>
+
+  <main>
+    <section id="cosa">
+      <h1>ReelFX</h1>
+      <p class="lead">App per creare reel da clip di 15/30 secondi con sottotitoli animati identici ai 22 template TXTFX di After Effects.
+        Gira <b>tutta sul tuo Mac</b>, senza cloud: un piccolo server locale fa l'analisi AI (Demucs separa la voce, Whisper trascrive) e l'export MP4,
+        mentre l'interfaccia si usa nel browser all'indirizzo <code>http://127.0.0.1:8765</code>.</p>
+      <div class="note">Questa guida è un file autonomo: puoi salvarla dove vuoi e aprirla con un doppio clic, anche senza internet.</div>
+    </section>
+
+    <section id="installa">
+      <h2>1 · Installazione (una volta sola)</h2>
+      <p>Serve un Mac con chip Apple (M1 o successivi) e internet solo durante l'installazione.</p>
+      <ol class="steps">
+        <li><b>Homebrew</b> (se non ce l'hai): apri il <b>Terminale</b> e incolla il comando da <a href="https://brew.sh" style="color:var(--acc2)">brew.sh</a>.</li>
+        <li><b>Python 3.12 e ffmpeg</b>: nel Terminale
+          <div class="cmd"><code>brew install python@3.12 ffmpeg</code><button class="copy">Copia</button></div></li>
+        <li><b>Scarica ReelFX</b>: da GitHub (pulsante verde <i>Code › Download ZIP</i>) oppure nel Terminale
+          <div class="cmd"><code>git clone https://github.com/stateeeee/reelfx.git ~/reelfx</code><button class="copy">Copia</button></div></li>
+        <li>Nella cartella di ReelFX fai doppio clic su <b>Installa ReelFX.command</b>. Crea l'ambiente Python e scarica i modelli (Whisper ~1.6 GB, Demucs ~80 MB): ci vogliono alcuni minuti.
+          <div class="note warn">Se macOS dice che il file non può essere aperto: <b>tasto destro › Apri › Apri</b>. Se dice che non è eseguibile, nel Terminale:
+            <div class="cmd"><code>cd ~/reelfx && chmod +x *.command</code><button class="copy">Copia</button></div></div></li>
+        <li>Fai doppio clic su <b>Diagnosi ReelFX.command</b>: deve finire con <b>"RISULTATO: tutto a posto ✅"</b>. Fa una prova vera di Whisper e Demucs su una frase in italiano.</li>
+      </ol>
+    </section>
+
+    <section id="avvio">
+      <h2>2 · Avvio (ogni volta)</h2>
+      <ol class="steps">
+        <li>Doppio clic su <b>Avvia ReelFX.command</b>: si apre una finestra del Terminale e poi il browser su <code>http://127.0.0.1:8765</code>.</li>
+        <li><b>Lascia aperta la finestra del Terminale</b> mentre lavori: è il motore AI. Chiudendola, il server si ferma.</li>
+        <li>Usa <b>Google Chrome</b> e tieni la finestra in primo piano durante l'export (Chrome rallenta le pagine nascoste).</li>
+      </ol>
+      <div class="note ok">Se apri la pagina prima che il motore sia pronto, o lo riavvii, non devi ricaricare: la pagina se ne accorge da sola entro pochi secondi.</div>
+      <div class="note warn">Non aprire <code>web/index.html</code> con un doppio clic: l'app funziona solo dall'indirizzo <code>http://127.0.0.1:8765</code>.</div>
+    </section>
+
+    <section id="uso">
+      <h2>3 · Creare un reel</h2>
+      <ol class="steps">
+        <li>Nella Home premi <b>Crea Reel</b>: si apre la pagina di <b>Configurazione</b> (scorre verso il basso).</li>
+        <li><b>Seleziona Canvas</b>: scegli il formato (9:16 per reel/TikTok, 16:9, 4:5… oppure <i>Personalizzato</i> = dimensioni reali del video).</li>
+        <li><b>Carica Video</b>: clicca il riquadro o trascina il file (MP4, MOV, WEBM, MKV fino a 4 GB). Il badge diventa <span class="pill">Pronto</span> quando il video è arrivato al motore AI.</li>
+        <li><b>Carica Audio</b> (facoltativo): la traccia del brano (WAV, MP3, M4A…). Sostituisce l'audio del video sia per l'analisi AI sia nell'export. Utile quando la clip è girata in playback con audio sporco.</li>
+        <li><b>Sottotitoli</b>, due modalità:
+          <ul>
+            <li><b>Manual</b>: scrivi o incolla il testo; ogni <b>virgola</b> separa una frase che appare in sequenza. Puoi anche usare <b>Importa script</b> (.txt, .md, .pdf, .docx). Le frasi vengono sincronizzate con la voce se il motore AI è attivo.</li>
+            <li><b>Ai Analysis</b>: scegli la lingua e premi <b>Start</b>. ReelFX separa la voce, la trascrive parola per parola e crea i blocchi da solo.</li>
+          </ul></li>
+        <li><b>Export Preferences</b>: controlla il riepilogo e premi <b>Start Editing Reel</b> per generare i sottotitoli con template casuali e aprire l'editor.</li>
+      </ol>
+    </section>
+
+    <section id="editor">
+      <h2>4 · Editor</h2>
+      <div class="grid2">
+        <div>
+          <h3>Sul canvas</h3>
+          <ul>
+            <li><b>Clic</b> su un sottotitolo = selezionalo.</li>
+            <li><b>Doppio clic</b> = modifica il testo (<kbd>Invio</kbd> conferma, <kbd>Esc</kbd> annulla).</li>
+          </ul>
+          <h3>Pannello a destra</h3>
+          <ul>
+            <li><b>Template</b>: con un sottotitolo selezionato, un clic sul template lo applica subito (oppure scegli e premi <b>Change</b>).</li>
+            <li><b>Posizione</b> Alto / Centro / Basso e <b>Allineamento</b> Sinistra / Centro / Destra.</li>
+            <li><b>Start</b> rigenera tutto con template casuali; <b>Esporta MP4</b> crea il video finale.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Timeline</h3>
+          <ul>
+            <li>Trascina il <b>corpo</b> di un blocco per spostarlo, i <b>bordi</b> per cambiare inizio/fine.</li>
+          </ul>
+          <h3>Tasti</h3>
+          <table>
+            <tr><td><kbd>Spazio</kbd></td><td>Play / Pausa</td></tr>
+            <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>±0,1 s (con <kbd>⇧</kbd> ±1 s)</td></tr>
+            <tr><td><kbd>⌘</kbd> <kbd>Z</kbd></td><td>Annulla</td></tr>
+            <tr><td><kbd>⌫</kbd></td><td>Elimina il sottotitolo selezionato</td></tr>
+            <tr><td><kbd>Esc</kbd></td><td>Deseleziona</td></tr>
+          </table>
+        </div>
+      </div>
+      <div class="note">Il progetto si salva da solo nel browser. In alto: <b>Back</b> torna alla Configurazione, <b>Home</b> alla pagina iniziale.</div>
+    </section>
+
+    <section id="ai">
+      <h2>5 · Ai Analysis: come funziona</h2>
+      <ol>
+        <li><b>Estrazione audio</b> dal video (o dalla traccia caricata) con ffmpeg.</li>
+        <li><b>Separazione voce</b> con Demucs sulla CPU: toglie il beat per far capire meglio la voce. ~2-4× la durata dell'audio (30 s ≈ 1-2 min).</li>
+        <li><b>Trascrizione</b> con Whisper large-v3-turbo sul chip Apple, con i tempi di ogni parola.</li>
+        <li><b>Blocchi</b>: max 4 parole / 24 caratteri, spezzati sulle pause; template assegnati a caso.</li>
+      </ol>
+      <h3>Cosa fa da sola se qualcosa va storto</h3>
+      <ul>
+        <li>Demucs fallisce o è troppo lento → trascrive l'audio originale (avviso giallo, ma funziona).</li>
+        <li>Sulla voce separata Whisper non sente quasi nulla → riprova da solo sull'audio originale e tiene il risultato migliore.</li>
+        <li>Modello già scaricato → lavora senza internet; se il modello è incompleto, lo riscarica.</li>
+        <li>Pagina aperta prima del server, o server riavviato (anche durante l'analisi) → la pagina se ne accorge, ricarica il video e riparte.</li>
+        <li>Analisi già fatta sullo stesso video → risultato istantaneo dalla cache. I risultati vuoti non vengono salvati: ritentare riparte da capo.</li>
+      </ul>
+      <div class="note warn"><b>Limite noto:</b> ritornelli cantati con molto autotune o effetti possono non essere capiti da Whisper. In quel caso usa <b>Manual</b>: scrivi il testo e premi Start, le frasi vengono comunque allineate alla voce dove possibile (altrimenti distribuite in modo uniforme).</div>
+    </section>
+
+    <section id="problemi">
+      <h2>6 · Se qualcosa non va</h2>
+      <table>
+        <tr><th>Messaggio / sintomo</th><th>Cosa fare</th></tr>
+        <tr><td>"Motore AI locale spento" / "non risponde"</td><td>Doppio clic su <b>Avvia ReelFX.command</b> e lascia aperta la finestra. La pagina si ricollega da sola, poi premi di nuovo Start.</td></tr>
+        <tr><td>"manca: demucs, whisper…" o ".venv mancante"</td><td>Riesegui <b>Installa ReelFX.command</b>.</td></tr>
+        <tr><td>"modello Whisper non scaricato e nessuna connessione"</td><td>Collegati a internet una volta e riprova (scarica ~1.6 GB), oppure riesegui l'installazione.</td></tr>
+        <tr><td>"Il video non ha una traccia audio"</td><td>Carica la canzone in <b>Carica Audio</b> e riprova.</td></tr>
+        <tr><td>"Nessuna parola riconosciuta"</td><td>Solo beat o voce troppo effettata: usa <b>Manual</b> con il testo, oppure carica la traccia audio pulita del brano.</td></tr>
+        <tr><td>Analisi lentissima</td><td>Chiudi After Effects e le app pesanti (8 GB di RAM). Per brani lunghi taglia prima la clip a 15/30 s.</td></tr>
+        <tr><td>Export lento o bloccato</td><td>Tieni la finestra di Chrome visibile in primo piano fino alla fine.</td></tr>
+        <tr><td>Qualsiasi altro errore</td><td>Doppio clic su <b>Diagnosi ReelFX.command</b>: crea <code>.work/diagnosi.txt</code> con lo stato di tutto e gli ultimi errori (<code>.work/reelfx.log</code>). Manda quel file a chi ti aiuta.</td></tr>
+      </table>
+    </section>
+
+    <section id="test">
+      <h2>7 · Checklist di test (prova manuale completa)</h2>
+      <p class="lead">Spunta ogni prova quando va a buon fine: le spunte restano salvate in questo file, nel tuo browser. Ti serve una clip di 15-30 s con voce (meglio una tua trap) e, se vuoi, la traccia audio del brano.</p>
+      <div class="progress"><div class="bar"><i id="barFill"></i></div><strong id="barTxt">0/0</strong></div>
+      <div id="tests"></div>
+      <div class="btnrow">
+        <button class="btn" id="resetTests">Azzera le spunte</button>
+        <button class="btn" onclick="window.print()">Stampa / salva PDF</button>
+        <a class="btn primary" href="http://127.0.0.1:8765" target="_blank" rel="noopener">Apri ReelFX</a>
+      </div>
+    </section>
+
+    <section id="tecnici">
+      <h2>8 · Test tecnici (per sviluppo)</h2>
+      <p>Dal Terminale, nella cartella di ReelFX:</p>
+      <h3>Funzioni di layout (segmentazione, allineamento, template)</h3>
+      <div class="cmd"><code>node --test "web/js/layout/test/*.test.mjs"</code><button class="copy">Copia</button></div>
+      <h3>Fedeltà dei template rispetto ad After Effects (serve <code>tools/gt/</code>)</h3>
+      <div class="cmd"><code>.venv/bin/python tools/harness/compare.py --tpl all --render</code><button class="copy">Copia</button></div>
+      <p>Il valore IoU medio non deve scendere sotto <b>0.931</b>.</p>
+      <h3>Pagine di prova nel browser</h3>
+      <ul>
+        <li><code>http://127.0.0.1:8765/?mock=1</code> — interfaccia con dati finti, senza motore.</li>
+        <li><code>http://127.0.0.1:8765/?aspect=9:16</code> — parte direttamente in verticale.</li>
+        <li><code>http://127.0.0.1:8765/test/bench.html</code> — velocità del motore (anteprima ≤ 16 ms/frame).</li>
+        <li>In console (<kbd>⌥</kbd><kbd>⌘</kbd><kbd>J</kbd>): <code>__reelfx.state</code> mostra lo stato dell'app.</li>
+      </ul>
+      <h3>Stato del motore AI</h3>
+      <div class="cmd"><code>curl -s http://127.0.0.1:8765/api/health</code><button class="copy">Copia</button></div>
+    </section>
+
+    <section id="file">
+      <h2>9 · Dove sono i file</h2>
+      <table>
+        <tr><td><b>Video esportati</b></td><td><code>~/Movies/ReelFX/</code> (H.264 CRF 16, audio AAC 320k)</td></tr>
+        <tr><td>File temporanei e cache</td><td><code>.work/</code> nella cartella di ReelFX (si può cancellare; quelli vecchi di 24 h si puliscono da soli)</td></tr>
+        <tr><td>Log degli errori</td><td><code>.work/reelfx.log</code></td></tr>
+        <tr><td>Resoconto della diagnosi</td><td><code>.work/diagnosi.txt</code></td></tr>
+        <tr><td>Modelli AI</td><td><code>~/.cache/huggingface</code> (Whisper) e <code>~/.cache/torch</code> (Demucs)</td></tr>
+      </table>
+    </section>
+  </main>
+</div>
+
+<script>
+  // Pulsanti "Copia"
+  for (const b of document.querySelectorAll('.copy')) {
+    b.addEventListener('click', async () => {
+      const t = b.previousElementSibling.textContent;
+      try { await navigator.clipboard.writeText(t); } catch (_) {
+        const r = document.createRange(); r.selectNodeContents(b.previousElementSibling);
+        const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); s.removeAllRanges();
+      }
+      b.textContent = 'Copiato ✓'; setTimeout(() => (b.textContent = 'Copia'), 1400);
+    });
+  }
+
+  // Checklist di test
+  const TESTS = [
+    ['Diagnosi', 'Doppio clic su "Diagnosi ReelFX.command".', 'Finisce con "RISULTATO: tutto a posto ✅" e Whisper riconosce la frase di prova.'],
+    ['Avvio', 'Doppio clic su "Avvia ReelFX.command".', 'Si apre il browser su 127.0.0.1:8765 con la Home e il pulsante "Crea Reel".'],
+    ['Stato motore', 'Crea Reel › scorri in fondo alla Configurazione.', 'La riga in basso dice "Motore AI locale attivo · Demucs, Whisper e ffmpeg pronti".'],
+    ['Formato', 'Scegli 9:16, poi "Personalizzato".', 'La card selezionata cambia; Personalizzato mostra le dimensioni del video dopo il caricamento.'],
+    ['Carica video', 'Clicca "Carica Video" e scegli la clip (o trascinala).', 'Compare l\'anteprima e lo stato diventa "Pronto".'],
+    ['Ai Analysis', 'Sottotitoli › Ai Analysis › lingua Italiano › Start.', 'Barra: Carico il video › Separo la voce › Trascrivo; poi si apre l\'editor con i sottotitoli sincronizzati.'],
+    ['Cache', 'Back › Ai Analysis › Start di nuovo sullo stesso video.', 'Il risultato arriva quasi subito (cache).'],
+    ['Traccia audio', 'In Configurazione carica la traccia audio del brano, poi Ai Analysis › Start.', 'La trascrizione usa la traccia caricata (riascolta: l\'audio in anteprima è quello del brano).'],
+    ['Manual', 'Passa a Manual, scrivi 4-5 frasi separate da virgole, premi Start Editing Reel.', 'Le frasi appaiono in ordine e allineate alla voce (o distribuite in modo uniforme, con avviso).'],
+    ['Importa script', 'Manual › Importa script › scegli un .txt, .pdf o .docx.', 'Il testo appare nella casella, una frase per riga.'],
+    ['Template', 'Nell\'editor clicca un sottotitolo, poi un template nella griglia.', 'Il sottotitolo cambia subito animazione.'],
+    ['Testo', 'Doppio clic su un sottotitolo, cambia una parola, Invio.', 'Il testo si aggiorna sul canvas e nella timeline.'],
+    ['Posizione e allineamento', 'Prova Alto / Centro / Basso e Sinistra / Centro / Destra.', 'Il sottotitolo si sposta di conseguenza.'],
+    ['Timeline', 'Trascina un blocco e poi un suo bordo.', 'Inizio/fine cambiano; il play rispetta i nuovi tempi.'],
+    ['Annulla', 'Premi ⌘Z dopo una modifica.', 'La modifica viene annullata.'],
+    ['Ripresa del motore', 'Chiudi la finestra del Terminale, riapri "Avvia ReelFX.command" senza ricaricare la pagina, poi Ai Analysis › Start.', 'L\'analisi funziona senza ricaricare la pagina.'],
+    ['Export', 'Premi Esporta MP4 e tieni Chrome in primo piano.', 'Il file appare in ~/Movies/ReelFX/ e si apre con QuickTime, con audio e sottotitoli.'],
+    ['Video muto', 'Carica un video senza audio e prova Ai Analysis.', 'Messaggio chiaro: "Il video non ha una traccia audio: carica la canzone…".'],
+  ];
+  const KEY = 'reelfx-guida-test';
+  const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } })();
+  const box = document.getElementById('tests');
+  function update() {
+    const n = TESTS.filter((_, i) => saved[i]).length;
+    document.getElementById('barFill').style.width = (100 * n / TESTS.length) + '%';
+    document.getElementById('barTxt').textContent = n + '/' + TESTS.length;
+    try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (_) {}
+  }
+  TESTS.forEach(([title, how, exp], i) => {
+    const row = document.createElement('label'); row.className = 'test' + (saved[i] ? ' done' : '');
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!saved[i];
+    cb.addEventListener('change', () => { saved[i] = cb.checked; row.classList.toggle('done', cb.checked); update(); });
+    const d = document.createElement('div');
+    d.innerHTML = '<div class="t"></div><div></div><div class="exp"></div>';
+    d.children[0].textContent = (i + 1) + '. ' + title;
+    d.children[1].textContent = how;
+    d.children[2].textContent = 'Risultato atteso: ' + exp;
+    row.append(cb, d); box.appendChild(row);
+  });
+  document.getElementById('resetTests').addEventListener('click', () => {
+    for (const k of Object.keys(saved)) delete saved[k];
+    box.querySelectorAll('input').forEach((c) => { c.checked = false; c.closest('.test').classList.remove('done'); });
+    update();
+  });
+  update();
+</script>
+</body>
+</html>

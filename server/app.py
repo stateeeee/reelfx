@@ -86,8 +86,8 @@ def _worker():
         try:
             res = fn(progress)
             _update(jid, status="done", progress=1.0, stage="Fatto", result=res)
-        except Exception as e:  # noqa
-            traceback.print_exc()
+        except BaseException as e:  # noqa  (anche SystemExit/KeyboardInterrupt: il worker non deve morire)
+            common.log(f"Job {jid} fallito:\n{traceback.format_exc()}")
             _update(jid, status="error", error=str(e) or e.__class__.__name__)
 
 
@@ -101,14 +101,16 @@ def health():
             return importlib.util.find_spec(mod) is not None
         except Exception:
             return False
-    def whisper_model_cached():
+    def demucs_weights():
         try:
-            from huggingface_hub import try_to_load_from_cache
-            return isinstance(try_to_load_from_cache(common.WHISPER_REPO, "config.json"), str)
+            return any((Path.home() / ".cache" / "torch" / "hub" / "checkpoints").glob("955717e8-*.th"))
         except Exception:
             return False
+    with JOBS_LOCK:
+        running = sum(1 for j in JOBS.values() if j["status"] == "running")
     return {"ok": True, "demucs": has("demucs"), "whisper": has("mlx_whisper"),
-            "whisperModel": whisper_model_cached(),
+            "whisperModel": pipeline.whisper_cached(), "demucsModel": demucs_weights(),
+            "busy": QUEUE.qsize() + running,
             "ffmpeg": Path(common.FFMPEG).exists() or bool(shutil.which("ffmpeg"))}
 
 

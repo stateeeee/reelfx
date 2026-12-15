@@ -158,8 +158,8 @@ function refresh() {
   renderChips();
   if (document.activeElement !== $('#cfgLang')) $('#cfgLang').value = state.language;
   const sOk = state.serverOk;
-  $('#cfgRunAuto').disabled = busy || !v || sOk === false;
-  $('#cfgRunAuto').title = !v ? 'Carica prima un video' : sOk === false ? 'Auto richiede il motore AI locale (server)' : '';
+  $('#cfgRunAuto').disabled = busy || !v;   // con il server spento resta cliccabile: lo ricerca e spiega cosa fare
+  $('#cfgRunAuto').title = !v ? 'Carica prima un video' : sOk === false ? 'Il motore AI locale non risponde: avvia "Avvia ReelFX.command"' : '';
   $('#cfgBusy').hidden = !busy;
   if (busy) {
     $('#cfgBusyLabel').textContent = state.busy.label;
@@ -184,7 +184,7 @@ function refresh() {
   const h = state.health;
   const miss = sOk && h ? ['ffmpeg', 'demucs', 'whisper'].filter((k) => !h[k]) : [];
   $('#cfgServerLine').textContent = sOk == null ? 'Motore AI locale: verifica…'
-    : sOk === false ? 'Motore AI locale spento: anteprima ed editing funzionano; per Auto, sincronizzazione ed export MP4 avvia "Avvia ReelFX.command".'
+    : sOk === false ? 'Motore AI locale spento: anteprima ed editing funzionano; per Ai Analysis, sincronizzazione ed export MP4 avvia "Avvia ReelFX.command" (la pagina se ne accorge da sola).'
       : miss.length ? `Motore AI locale attivo, ma manca: ${miss.join(', ')} (riesegui "Installa ReelFX.command").`
         : h && h.whisperModel === false ? 'Motore AI locale attivo · il modello Whisper (~1.6 GB) verrà scaricato al primo Auto.'
           : 'Motore AI locale attivo · Demucs, Whisper e ffmpeg pronti.';

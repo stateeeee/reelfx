@@ -2,9 +2,12 @@
 
 App locale per creare reel con sottotitoli animati (template TXTFX). Tutto gira sul tuo Mac, nessun cloud.
 
+**Guida completa (uso, risoluzione problemi, checklist di test): apri [GUIDA.html](GUIDA.html)** con un doppio clic.
+
 ## Installazione (una volta sola)
 1. Doppio clic su **Installa ReelFX.command** (crea `.venv`, installa le dipendenze, scarica Whisper ~1.6 GB e Demucs). Serve internet solo qui.
 2. Se macOS blocca il file: tasto destro > Apri.
+3. Doppio clic su **Diagnosi ReelFX.command**: prova davvero Whisper e Demucs su una frase italiana e salva il resoconto in `.work/diagnosi.txt` (da usare anche quando l'analisi AI non va).
 
 ## Font
 I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenziati da `web/templates/templates.json`). Non rinominarli.
@@ -24,6 +27,7 @@ I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenz
 - Dati temporanei e cache in `.work/` (cancellabile). Le trascrizioni sono in cache per video+lingua.
 - Con After Effects aperto (8 GB di RAM) evita altri lavori pesanti durante Auto/Export.
 - Demucs gira su CPU (MPS non supportato da htdemucs con torch 2.5.1).
+- Ai Analysis si ripara da sola: se Demucs fallisce trascrive l'audio originale; se sulla voce separata Whisper non sente nulla riprova sul mix; con il modello già scaricato lavora offline; se il server viene riavviato (anche durante l'analisi) la pagina ricarica il video e riparte. Gli errori finiscono in `.work/reelfx.log`.
 
 ## Test
 - Layout (funzioni pure): `node --test "web/js/layout/test/*.test.mjs"`

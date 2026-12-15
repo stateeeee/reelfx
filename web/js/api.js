@@ -41,11 +41,21 @@ export const deleteAudio = (id) => fetch(`${BASE}/api/upload/${id}/audio`, { met
 export const transcribe = (id, language) => post('/api/transcribe', { id, language });
 export const getJob = (job) => fetch(BASE + '/api/jobs/' + job, { cache: 'no-store' }).then(parse);
 
-/** Interroga il job finché done/error. onProgress({stage, progress, status}). */
+/** Interroga il job finché done/error. onProgress({stage, progress, status}).
+ *  Tollera errori di rete momentanei (server sotto carico) per ~30 s; se il server è stato riavviato
+ *  (job sconosciuto) lancia un errore con .code = 'job-lost' così il chiamante può rilanciare il lavoro. */
 export async function pollJob(job, onProgress, { interval = 700, signal } = {}) {
+  let fails = 0;
   for (;;) {
     if (signal?.aborted) throw new Error('annullato');
-    const j = await getJob(job);
+    let j;
+    try { j = await getJob(job); fails = 0; }
+    catch (e) {
+      if (/Job sconosciuto/.test(e.message)) { const err = new Error('il server è stato riavviato durante il lavoro'); err.code = 'job-lost'; throw err; }
+      if (++fails > 40) throw new Error('il server non risponde più (' + e.message + '). Controlla la finestra del Terminale di ReelFX.');
+      await new Promise((r) => setTimeout(r, 750));
+      continue;
+    }
     if (onProgress) onProgress(j);
     if (j.status === 'done') return j.result ?? j;
     if (j.status === 'error') throw new Error(j.error || 'errore sul server');

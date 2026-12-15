@@ -181,7 +181,7 @@ Allineamento: Sinistra/Destra → bbox a margine 6%; inoltre ogni layer viene tr
 
 ## 9. API server (porta 8765, stesso origin dell'app)
 
-- `GET /api/health` → `{ok, demucs, whisper, ffmpeg}`
+- `GET /api/health` → `{ok, demucs, whisper, ffmpeg, whisperModel, demucsModel, busy}`
 - `POST /api/upload` (multipart `file`) → `{id, duration, fps, width, height, hasAudio}`
 - `POST /api/transcribe {id, language: "it"|"auto"|"en"}` → `{job}`; `GET /api/jobs/{job}` → `{status: queued|running|done|error, stage, progress 0..1, result?, error?}`;
   result = `{ words: [{word, start, end, prob}], text, language }` (cache per id+language)
