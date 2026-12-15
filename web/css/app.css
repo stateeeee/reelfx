@@ -144,3 +144,11 @@ progress { height: 8px; accent-color: #fff; }
   #workspace { flex-direction: column; } #splitter { display: none; }
   #panel { width: auto !important; margin-top: 14px; } #stageCard { min-height: 50vh; }
 }
+
+/* Configurazione: "Apri l'editor senza generare" centrato; textarea di altezza fissa con barra di scorrimento visibile */
+.cfg-open-row { display: flex; justify-content: center; }
+#cfgTxt.lyrics-textarea { height: 168px; min-height: 168px; max-height: 168px; resize: none; overflow-y: scroll; }
+#cfgTxt.lyrics-textarea::-webkit-scrollbar { width: 10px; }
+#cfgTxt.lyrics-textarea::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .38); border-radius: 10px; border: 2px solid transparent; background-clip: content-box; }
+#cfgTxt.lyrics-textarea::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .55); background-clip: content-box; }
+#cfgTxt.lyrics-textarea::-webkit-scrollbar-track { background: rgba(255, 255, 255, .05); border-radius: 10px; margin: 8px 0; }

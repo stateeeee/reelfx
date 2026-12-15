@@ -11,12 +11,14 @@ export const ASPECTS = [
 ];
 export const isAspect = (id) => ASPECTS.some((a) => a.id === id);
 
-/** Dimensioni di export [W, H] (pari). "Personalizzato" = forma del video, lato lungo max 1920. */
+/** Dimensioni di export [W, H] (pari). "Personalizzato" = dimensioni reali del video caricato
+ *  (arrotondate al pari, lato lungo max 4096 come accetta il server). Senza video: 1920×1080 provvisorio. */
+export const CUSTOM_MAX = 4096;
 export function aspectSize(id, video) {
   const a = ASPECTS.find((x) => x.id === id) || ASPECTS[1];
   if (!a.custom) return [a.W, a.H];
   if (!video || !video.width || !video.height) return [1920, 1080];
-  const s = Math.min(1, 1920 / Math.max(video.width, video.height));
+  const s = Math.min(1, CUSTOM_MAX / Math.max(video.width, video.height));
   return [Math.max(16, Math.round(video.width * s / 2) * 2), Math.max(16, Math.round(video.height * s / 2) * 2)];
 }
 

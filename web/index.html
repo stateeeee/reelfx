@@ -113,29 +113,29 @@
     <section class="glass-card config-section" id="sec-subtitles">
       <div class="section-head">
         <h2 class="section-title">Sottotitoli</h2>
-        <span class="glass-badge" id="cfgSubsBadge">Manuale</span>
+        <span class="glass-badge" id="cfgSubsBadge">Manual</span>
       </div>
       <div class="segmented-control" id="cfgMode">
-        <button type="button" class="segment-btn active" data-mode="manual">Manuale (Massima Precisione)</button>
-        <button type="button" class="segment-btn" data-mode="auto">Auto (Voce + AI)</button>
+        <button type="button" class="segment-btn active" data-mode="manual">Manual</button>
+        <button type="button" class="segment-btn" data-mode="auto">Ai Analysis</button>
       </div>
       <div id="cfgManual" style="display: flex; flex-direction: column; gap: 14px;">
         <div class="info-glass-box"><strong>Controllo assoluto:</strong> ogni parola mantiene esattamente le maiuscole e l'ortografia che inserisci. Usa la virgola <strong>,</strong> per separare le frasi che appariranno in sequenza sullo schermo. Con il motore AI attivo le frasi vengono sincronizzate con la voce.</div>
         <div class="helper-row">
-          <button type="button" class="btn-glass" id="cfgImport"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>Importa .TXT / .MD</button>
-          <button type="button" class="btn-glass" id="cfgClearText">Svuota testo</button>
+          <button type="button" class="btn-glass" id="cfgImport"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>Importa script</button>
+          <button type="button" class="btn-glass" id="cfgClearText">Elimina</button>
         </div>
         <textarea id="cfgTxt" class="lyrics-textarea" spellcheck="false" placeholder="Incolla da Note o scrivi qui, separando ogni frase con una virgola (,)&#10;Esempio: sto contando i soldi, non mi fermo più, QUESTA NOTTE è nostra"></textarea>
         <div class="helper-row"><span>Frasi rilevate dalla virgola:</span><strong id="cfgCount">0 frasi</strong></div>
         <div class="phrases-chips" id="cfgChips"></div>
       </div>
       <div id="cfgAuto" style="display: flex; flex-direction: column; gap: 14px;" hidden>
-        <div class="info-glass-box"><strong>Auto (Demucs + Whisper):</strong> separa la voce dal beat, trascrive parola per parola e crea i sottotitoli con template casuali. Usa la traccia audio caricata, oppure l'audio del video. 30 s di audio ≈ 2 minuti sul Mac.</div>
+        <div class="info-glass-box"><strong>Ai Analysis (Demucs + Whisper):</strong> separa la voce dal beat, trascrive parola per parola e crea i sottotitoli con template casuali. Usa la traccia audio caricata, oppure l'audio del video. 30 s di audio ≈ 2 minuti sul Mac.</div>
         <div class="helper-row">
           <label class="lang-label">Lingua del parlato
             <select id="cfgLang" class="select-glass"><option value="it">Italiano</option><option value="auto">Auto</option><option value="en">English</option></select>
           </label>
-          <button type="button" class="btn-primary-glass" id="cfgRunAuto">Analizza con Auto</button>
+          <button type="button" class="btn-primary-glass" id="cfgRunAuto">Start</button>
         </div>
       </div>
       <div id="cfgBusy" hidden style="display: flex; flex-direction: column; gap: 8px;">
@@ -148,20 +148,18 @@
     <!-- RIGA 4: EXPORT (RIEPILOGO + START) -->
     <section class="glass-card config-section" id="sec-start">
       <div class="section-head">
-        <h2 class="section-title">Export</h2>
+        <h2 class="section-title">Export Preferences</h2>
         <span class="glass-badge">Riepilogo</span>
       </div>
       <div class="summary-grid">
         <div class="summary-item"><span class="summary-label">Canvas</span><span class="summary-val" id="sumAspect">—</span></div>
         <div class="summary-item"><span class="summary-label">Video</span><span class="summary-val" id="sumVideo">Non caricato</span></div>
         <div class="summary-item"><span class="summary-label">Audio</span><span class="summary-val" id="sumAudio">Dal video</span></div>
-        <div class="summary-item"><span class="summary-label">Sottotitoli</span><span class="summary-val" id="sumSubs">Manuale (0)</span></div>
+        <div class="summary-item"><span class="summary-label">Sottotitoli</span><span class="summary-val" id="sumSubs">Manual (0)</span></div>
       </div>
       <button type="button" id="cfgStart" class="btn-primary-glass btn-hero-start"><span id="cfgStartLabel">Start Editing Reel</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg></button>
-      <div class="helper-row">
-        <span id="cfgServerLine">Motore AI locale: verifica…</span>
-        <span style="display: flex; gap: 8px; align-items: center;"><button type="button" class="btn-glass" id="cfgRetry" style="padding: 7px 13px; font-size: 12px;">Riprova</button><button type="button" class="btn-glass" id="cfgOpenEditor" style="padding: 7px 13px; font-size: 12px;">Apri l'editor senza generare</button></span>
-      </div>
+      <div class="cfg-open-row"><button type="button" class="btn-glass" id="cfgOpenEditor" style="padding: 7px 13px; font-size: 12px;">Apri l'editor senza generare</button></div>
+      <div class="helper-row"><span id="cfgServerLine">Motore AI locale: verifica…</span></div>
     </section>
   </main>
 </div>
@@ -282,7 +280,7 @@
 <audio id="cfgAudioEl" preload="auto" hidden></audio>
 <input id="fileInput" type="file" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" hidden>
 <input id="audioFileInput" type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.mp4" hidden>
-<input id="txtFileInput" type="file" accept=".txt,.md,text/plain,text/markdown" hidden>
+<input id="txtFileInput" type="file" accept=".txt,.md,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

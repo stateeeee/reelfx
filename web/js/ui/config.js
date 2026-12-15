@@ -5,9 +5,9 @@ import { state, on, notify, fmtTime } from './state.js';
 import * as A from './actions.js';
 import { runStart, runAuto, UserError } from './generate.js';
 import { openPicker, unloadVideo } from './stage.js';
-import { retryServer } from './upload.js';
 import { ASPECTS, aspectSize, ratioSvg } from './aspects.js';
 import { setAudioFile, removeAudio, drawWave } from './audio.js';
+import { extractScriptText } from './import-script.js';
 
 const $ = (s) => document.querySelector(s);
 const MODE_KEY = 'reelfx:mode';
@@ -50,7 +50,6 @@ export function initConfig(context) {
   $('#cfgStart').addEventListener('click', () => (state.blocks.length ? ctx.go('editor') : generate(mode)));
   $('#cfgOpenEditor').addEventListener('click', () => (state.blocks.length ? generate(mode) : ctx.go('editor')));
   $('#cfgToEditor').addEventListener('click', () => ctx.go('editor'));
-  $('#cfgRetry').addEventListener('click', () => { $('#cfgServerLine').textContent = 'Motore AI locale: verifica…'; retryServer(); });
   on((k) => {
     if (['blocks', 'selection', 'settings', 'video', 'server', 'busy', 'msg', 'text', 'aspect', 'audio'].includes(k)) refresh();
   });
@@ -59,13 +58,17 @@ export function initConfig(context) {
 
 export function stopPreview() { const el = $('#cfgAudioEl'); if (el && !el.paused) el.pause(); }
 
-/** Importa testo da .txt/.md: ogni riga diventa una frase (le virgole restano separatori). */
+/** Importa lo script da .txt/.md/.pdf/.docx: ogni riga diventa una frase (le virgole restano separatori). */
 export async function importText(file) {
-  if (!/\.(txt|md|markdown|text)$/i.test(file.name) && !/^text\//.test(file.type)) { notify('Importa un file di testo (.txt o .md).', 'warn'); return; }
-  let t = await file.text();
-  t = t.replace(/^﻿/, '').replace(/^#+\s*/gm, '').replace(/[*_`>]/g, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join(',\n');
-  A.setText(t); $('#cfgTxt').value = t; renderChips();
-  notify(`Testo importato da ${file.name}.`, 'ok');
+  const e = ((file.name.match(/\.([^.]+)$/) || [, ''])[1]).toLowerCase();
+  if (!['txt', 'md', 'markdown', 'text', 'pdf', 'docx'].includes(e) && !/^text\//.test(file.type)) { notify('Importa un file .txt, .md, .pdf o .docx.', 'warn'); return; }
+  try {
+    let t = await extractScriptText(file);
+    if (!['pdf', 'docx'].includes(e)) t = t.replace(/^#+\s*/gm, '').replace(/[*_`>]/g, '');
+    t = t.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join(',\n');
+    A.setText(t); $('#cfgTxt').value = t; renderChips();
+    notify(`Testo importato da ${file.name}.`, 'ok');
+  } catch (err) { notify(errMsg(err), 'error'); }
 }
 
 async function generate(m) {
@@ -112,7 +115,7 @@ function refresh() {
   // canvas
   renderGrid();
   const [W, H] = aspectSize(state.aspect, v);
-  $('#cfgAspectBadge').textContent = state.aspect === 'custom' ? `${W}×${H}` : (state.aspect || '—');
+  $('#cfgAspectBadge').textContent = state.aspect === 'custom' ? 'Personalizzato' : (state.aspect || '—');
   // video
   $('#cfgDrop').hidden = !!v; $('#cfgLoaded').hidden = !v;
   if (v) {
@@ -150,7 +153,7 @@ function refresh() {
   // sottotitoli
   for (const b of document.querySelectorAll('#cfgMode [data-mode]')) b.classList.toggle('active', b.dataset.mode === mode);
   $('#cfgManual').hidden = mode !== 'manual'; $('#cfgAuto').hidden = mode !== 'auto';
-  $('#cfgSubsBadge').textContent = mode === 'auto' ? 'Auto' : 'Manuale';
+  $('#cfgSubsBadge').textContent = mode === 'auto' ? 'Ai Analysis' : 'Manual';
   if (document.activeElement !== $('#cfgTxt') && $('#cfgTxt').value !== state.text) $('#cfgTxt').value = state.text;
   renderChips();
   if (document.activeElement !== $('#cfgLang')) $('#cfgLang').value = state.language;
@@ -171,7 +174,7 @@ function refresh() {
   $('#sumVideo').textContent = v ? `${v.name} (${fmtTime(v.duration)})` : 'Non caricato';
   $('#sumAudio').textContent = au ? au.name : 'Dal video';
   const nManual = deps.layout ? deps.layout.parseManualText(state.text).length : 0;
-  $('#sumSubs').textContent = state.blocks.length ? `${state.blocks.length} generati` : mode === 'auto' ? 'Auto' : `Manuale (${nManual})`;
+  $('#sumSubs').textContent = state.blocks.length ? `${state.blocks.length} generati` : mode === 'auto' ? 'Ai Analysis' : `Manual (${nManual})`;
   const has = state.blocks.length > 0;
   $('#cfgStartLabel').textContent = busy ? state.busy.label : has ? `Apri l'editor (${state.blocks.length} sottotitoli)` : 'Start Editing Reel';
   $('#cfgStart').disabled = L;
@@ -185,6 +188,5 @@ function refresh() {
       : miss.length ? `Motore AI locale attivo, ma manca: ${miss.join(', ')} (riesegui "Installa ReelFX.command").`
         : h && h.whisperModel === false ? 'Motore AI locale attivo · il modello Whisper (~1.6 GB) verrà scaricato al primo Auto.'
           : 'Motore AI locale attivo · Demucs, Whisper e ffmpeg pronti.';
-  $('#cfgRetry').hidden = sOk === true && !miss.length;
 }
 export { refresh as refreshConfig };
