@@ -1,0 +1,64 @@
+"""Percorsi e utilità condivise del server ReelFX."""
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WORK = ROOT / ".work"
+UPLOADS = WORK / "uploads"
+CACHE = WORK / "cache"
+EXPORTS = WORK / "export"
+PY = str(ROOT / ".venv" / "bin" / "python")
+WHISPER_REPO = "mlx-community/whisper-large-v3-turbo"
+OUT_DIR = Path.home() / "Movies" / "ReelFX"
+
+for _d in (UPLOADS, CACHE, EXPORTS):
+    _d.mkdir(parents=True, exist_ok=True)
+
+
+def find_bin(name: str) -> str:
+    for cand in (f"/opt/homebrew/bin/{name}", f"/usr/local/bin/{name}"):
+        if os.path.exists(cand):
+            return cand
+    return shutil.which(name) or name
+
+
+FFMPEG = find_bin("ffmpeg")
+FFPROBE = find_bin("ffprobe")
+
+
+def probe(path: Path) -> dict:
+    """Metadati del video via ffprobe."""
+    out = subprocess.run(
+        [FFPROBE, "-v", "error", "-protocol_whitelist", "file,pipe", "-print_format", "json", "-show_streams", "-show_format", str(path)],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    import json
+    info = json.loads(out)
+    v = next((s for s in info.get("streams", []) if s.get("codec_type") == "video"), None)
+    a = next((s for s in info.get("streams", []) if s.get("codec_type") == "audio"), None)
+    if v is None:
+        raise ValueError("Nessuna traccia video nel file")
+    # solo veri container video (niente playlist HLS/concat che rimandano ad altri file)
+    fmts = set((info.get("format", {}).get("format_name") or "").split(","))
+    if not fmts & {"mov", "mp4", "m4a", "3gp", "matroska", "webm", "avi", "mpegts", "flv"}:
+        raise ValueError("Formato non supportato")
+    num, _, den = (v.get("avg_frame_rate") or "0/1").partition("/")
+    try:
+        fps = float(num) / float(den or 1)
+    except (ValueError, ZeroDivisionError):
+        fps = 0.0
+    if fps <= 0:
+        num, _, den = (v.get("r_frame_rate") or "30/1").partition("/")
+        fps = float(num) / float(den or 1)
+    dur = float(info.get("format", {}).get("duration") or v.get("duration") or 0)
+    w, h = int(v["width"]), int(v["height"])
+    # rotazione (video verticali da telefono): scambia w/h
+    rot = 0
+    for sd in v.get("side_data_list", []) or []:
+        if "rotation" in sd:
+            rot = int(sd["rotation"])
+    if abs(rot) in (90, 270):
+        w, h = h, w
+    return {"duration": dur, "fps": round(fps, 3), "width": w, "height": h, "hasAudio": a is not None}

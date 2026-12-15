@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="it">
+<head><meta charset="utf-8"><title>ReelFX — benchmark motore</title>
+<style>body{margin:0;background:#222;color:#ddd;font:13px sans-serif}canvas{max-width:100%}</style>
+</head>
+<body>
+<div id="info">benchmark: window.bench(tplId, W, H, quality, pieces) → { mean, max, p95, frames } ms/frame</div>
+<canvas id="c" width="1280" height="720"></canvas>
+<script type="module">
+import * as engine from '../js/engine/index.js';
+const canvas = document.getElementById('c');
+// willReadFrequently: false esplicito: altrimenti Chrome, viste le letture di 1 px a ogni frame (usate per misurare
+// anche il lavoro GPU), sposta il canvas sulla CPU e i tempi non rappresentano più l'app
+const ctx = canvas.getContext('2d', { willReadFrequently: false });
+window.engine = engine;
+window.engineReady = (async () => {
+  try { await engine.loadEngine('../'); window.engineError = null; }
+  catch (e) { window.engineError = String(e && e.stack || e); throw e; }
+})();
+// Disegna tutti i frame (fps) di un blocco lungo quanto il template (+1 s di hold) e misura i ms per frame.
+// Ogni frame termina con una lettura di 1 pixel per forzare il completamento del disegno (GPU inclusa).
+window.bench = async (tplId, W, H, quality = 'final', pieces = null, fps = 30, warm = true) => {
+  await window.engineReady;
+  if (window.benchOpts) engine.setEngineOptions(window.benchOpts);
+  canvas.width = W; canvas.height = H;
+  const inst = engine.createInstance(tplId, pieces, { seed: 1 });
+  const D = engine.getTemplateData(tplId).duration + 1;
+  const pl = engine.computePlacement(inst, W, H, 'center', 'center');
+  const n = Math.ceil(D * fps);
+  const draw = (t) => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    engine.drawInstance(ctx, inst, t, D, pl, { quality });
+    if (!window.noFlush) ctx.getImageData(0, 0, 1, 1);
+  };
+  if (warm) for (let k = 0; k < n; k += 4) draw(k / fps);
+  // ogni frame misurato REP volte (passate complete in sequenza, come una riproduzione): tempo = mediana per frame
+  const REP = warm ? 3 : 1;
+  const runs = [];
+  for (let r = 0; r < REP; r++) {
+    const tr = [];
+    for (let k = 0; k < n; k++) {
+      const t0 = performance.now();
+      draw(k / fps);
+      tr.push(performance.now() - t0);
+    }
+    runs.push(tr);
+  }
+  const times = runs[0].map((_, k) => runs.map((tr) => tr[k]).sort((a, b) => a - b)[Math.floor(REP / 2)]);
+  const s = times.slice().sort((a, b) => a - b);
+  const worst = times.indexOf(s[s.length - 1]);
+  return { mean: times.reduce((a, b) => a + b, 0) / n, max: s[s.length - 1], p95: s[Math.floor(0.95 * (n - 1))], frames: n, worstT: worst / fps,
+    series: times.map((v) => +v.toFixed(1)) };
+};
+// profilo per voce (ms medi per frame, tempo CPU di registrazione) su tutti i frame
+window.profile = async (tplId, W, H, quality = 'preview', pieces = null, fps = 30) => {
+  await window.engineReady;
+  engine.PROF.t = {}; engine.PROF.on = true;
+  const r = await window.bench(tplId, W, H, quality, pieces, fps, false);
+  engine.PROF.on = false;
+  const out = {};
+  for (const [k, v] of Object.entries(engine.PROF.t)) out[k] = +(v / r.frames).toFixed(2);
+  return { ...r, parts: out };
+};
+// frame singolo come PNG (per ispezione visiva)
+window.frameAt = async (tplId, W, H, t, quality = 'final', pieces = null, position = 'center', align = 'center') => {
+  await window.engineReady;
+  canvas.width = W; canvas.height = H;
+  const inst = engine.createInstance(tplId, pieces, { seed: 1 });
+  const D = engine.getTemplateData(tplId).duration + 1;
+  const pl = engine.computePlacement(inst, W, H, position, align);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  engine.drawInstance(ctx, inst, t, D, pl, { quality });
+  return canvas.toDataURL('image/png');
+};
+</script>
+</body>
+</html>

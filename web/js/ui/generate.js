@@ -1,0 +1,95 @@
+// Pipeline Start (testo manuale) e Auto (trascrizione). Usa SOLO le API pubbliche di SPEC §5/§12/§9.
+import { deps } from './deps.js';
+import { state, setBusy, notify } from './state.js';
+import * as api from '../api.js';
+import { newId, newSeed, setBlocks, syncText } from './actions.js';
+
+export class UserError extends Error {}
+
+function stageLabel(j) {
+  const s = String(j.stage || '').toLowerCase();
+  if (/upload|load|carica|extract|ffmpeg|audio|decod/.test(s)) return 'Carico il video…';
+  if (/demucs|separ|vocal|voce|stem/.test(s)) return 'Separo la voce…';
+  if (/whisper|transcr|trascr|asr/.test(s)) return 'Trascrivo…';
+  if (j.status === 'queued') return 'In coda…';
+  return j.stage ? String(j.stage) : 'Elaboro…';
+}
+
+/** Toglie dai risultati di Whisper le "parole" senza lettere ("...") e le allucinazioni (probabilità ~0, durata enorme). */
+export function cleanWords(words) {
+  return (words || []).filter((w) => {
+    const t = String(w.word ?? '');
+    if (!/[\p{L}\p{N}]/u.test(t)) return false;
+    const p = typeof w.prob === 'number' ? w.prob : 1, d = (w.end ?? 0) - (w.start ?? 0);
+    if (p < 0.03 || (d > 2.5 && p < 0.3)) return false;
+    return true;
+  });
+}
+
+async function awaitUpload() {
+  if (state.uploadPromise) await state.uploadPromise;
+  if (!state.serverId) throw new Error('video non caricato sul server');
+}
+
+async function runTranscribe() {
+  await awaitUpload();
+  setBusy({ label: 'Carico il video…', progress: 0 });
+  const { job } = await api.transcribe(state.serverId, state.language);
+  return api.pollJob(job, (j) => setBusy({ label: stageLabel(j), progress: typeof j.progress === 'number' ? j.progress : null }));
+}
+
+function finish(blocks) {
+  const { layout, engine } = deps;
+  const D = state.video.duration;
+  let bl = layout.finalizeTiming(blocks, D);
+  bl = layout.assignTemplates(bl, engine.getTemplates(), newSeed());
+  setBlocks(bl.map((b) => ({
+    id: newId(), text: b.text, start: b.start, end: b.end, templateId: b.templateId,
+    position: null, align: null, seed: newSeed(),
+  })));
+}
+
+export async function runStart() {
+  const { layout } = deps;
+  if (!state.video) throw new UserError('Carica prima un video (clicca sul canvas o su "Carica video").');
+  const texts = layout.parseManualText(state.text);
+  if (!texts.length) throw new UserError('Scrivi il testo nella casella: le virgole separano i blocchi.');
+  const D = state.video.duration;
+  let blocks = null, note = '';
+  setBusy({ label: 'Preparo i blocchi…', progress: null });
+  try {
+    if (state.serverOk) {
+      try {
+        const res = await runTranscribe();
+        const words = cleanWords(res && res.words);
+        if (words.length) {
+          blocks = layout.alignBlocks(texts, words, D);
+          if (blocks.matchRatio !== undefined && blocks.matchRatio < 0.25) note = 'Il testo non assomiglia a quello riconosciuto nell\'audio: distribuzione uniforme.';
+          else if (blocks.matchRatio !== undefined && blocks.matchRatio < 0.6) note = `Allineato all'audio, ma solo ${Math.round(blocks.matchRatio * 100)}% delle parole è stato ritrovato: controlla i tempi nella timeline.`;
+        } else note = 'Nessuna parola riconosciuta nell\'audio: distribuzione uniforme.';
+      } catch (e) {
+        note = `Allineamento all'audio non riuscito (${e.message}): distribuzione uniforme.`;
+      }
+    } else note = 'Server non disponibile: i blocchi sono distribuiti uniformemente sulla durata.';
+    if (!blocks) blocks = layout.distributeEvenly(texts, D);
+    finish(blocks);
+  } finally { setBusy(null); }
+  notify(note || `${state.blocks.length} sottotitoli generati e sincronizzati con l'audio.`, note ? 'warn' : 'ok');
+}
+
+export async function runAuto() {
+  const { layout } = deps;
+  if (!state.video) throw new UserError('Carica prima un video.');
+  if (!state.serverOk) throw new UserError('Auto richiede il server (Demucs + Whisper), che non risponde. Avvia il server e premi "Riprova".');
+  try {
+    const res = await runTranscribe();
+    const words = cleanWords(res.words).map((w) => ({ ...w, word: String(w.word).replace(/[,;]+/g, '').trim() })).filter((w) => w.word);
+    if (!words.length) throw new UserError('Nessuna parola riconosciuta nel video.');
+    setBusy({ label: 'Creo i blocchi…', progress: 1 });
+    const segs = layout.segmentTranscript(words, { maxWords: 4, maxChars: 24, pauseGap: 0.35 });
+    state.text = segs.map((s) => s.text).join(', ');
+    finish(segs);
+    syncText();
+  } finally { setBusy(null); }
+  notify(`Trascrizione completata: ${state.blocks.length} blocchi.`, 'ok');
+}

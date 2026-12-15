@@ -1,0 +1,216 @@
+// Canvas: video in cover + sottotitoli, play/pausa, selezione, editing inline.
+import { state, emit, on, getBlock, fmtTime, notify } from './state.js';
+import { activeBlocks, bboxOf, drawOverlay, warmOne } from './render.js';
+import { select, setBlockText, deleteBlock } from './actions.js';
+import { loadProject } from './project.js';
+
+const $ = (s) => document.querySelector(s);
+let canvas, ctx, box, area, empty, inline, video, fileInput;
+let pw = 1280, ph = 720, dirty = true, lastLabel = '';
+let editing = null;   // {id, done}
+let onPlayhead = () => {};
+export function setPlayheadCallback(fn) { onPlayhead = fn; }
+export const getVideo = () => video;
+export const redraw = () => { dirty = true; };
+export const curTime = () => (video && state.video ? video.currentTime : 0);
+
+export function initStage() {
+  canvas = $('#stage'); ctx = canvas.getContext('2d'); box = $('#canvasBox'); area = $('#canvasArea');
+  empty = $('#emptyHint'); inline = $('#inlineEdit'); fileInput = $('#fileInput');
+  video = document.createElement('video');
+  video.playsInline = true; video.preload = 'auto';
+  video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+  document.body.appendChild(video);
+
+  new ResizeObserver(fit).observe(area);
+  window.addEventListener('resize', fit);
+
+  video.addEventListener('seeked', redraw);
+  video.addEventListener('loadeddata', redraw);
+  video.addEventListener('play', () => { state.playing = true; emit('play'); });
+  video.addEventListener('pause', () => { state.playing = false; emit('play'); redraw(); });
+  video.addEventListener('ended', () => { state.playing = false; emit('play'); redraw(); });
+
+  canvas.addEventListener('click', onClick);
+  canvas.addEventListener('dblclick', onDblClick);
+  empty.addEventListener('click', () => openPicker());
+  fileInput.addEventListener('change', () => { const f = fileInput.files[0]; fileInput.value = ''; if (f) loadVideoFile(f); });
+  $('#btnPlay').addEventListener('click', togglePlay);
+
+  inline.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); closeInline(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeInline(false); }
+  });
+  inline.addEventListener('blur', () => closeInline(true));
+  document.addEventListener('keydown', onKey);
+  document.addEventListener('keyup', (e) => { if (e.code === 'Space' && !isTextTarget(e.target)) e.preventDefault(); });
+
+  on((kind, data) => {
+    if (kind === 'play') $('#btnPlay').classList.toggle('playing', state.playing);
+    if (kind === 'seek') seek(data);
+    else if (['blocks', 'selection', 'settings', 'video'].includes(kind)) redraw();
+    if (kind === 'video' || kind === 'aspect') { updateEmpty(); fit(); }
+  });
+  setCanvasSize();
+  fit(); updateEmpty();
+  requestAnimationFrame(loop);
+}
+
+export function setCanvasSize() {
+  const sc = 1280 / Math.max(state.W, state.H);
+  pw = Math.round(state.W * sc); ph = Math.round(state.H * sc);
+  canvas.width = pw; canvas.height = ph;
+  redraw();
+}
+export function fit() {
+  if (!area) return;
+  const aw = area.clientWidth - 16, ah = area.clientHeight - 16;
+  if (aw <= 0 || ah <= 0) return;
+  const r = state.W / state.H;
+  let w = Math.min(aw, ah * r), h = w / r;
+  box.style.width = Math.floor(w) + 'px'; box.style.height = Math.floor(h) + 'px';
+  redraw();
+}
+function updateEmpty() { empty.hidden = !!state.video; }
+export function openPicker() { fileInput.click(); }
+
+export async function loadVideoFile(file) {
+  if (!file.type.startsWith('video/') && !/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)) { notify('Il file scelto non è un video.', 'error'); return; }
+  if (state.video?.url) URL.revokeObjectURL(state.video.url);
+  video.pause();
+  const url = URL.createObjectURL(file);
+  video.src = url;
+  try {
+    await new Promise((res, rej) => {
+      video.onloadedmetadata = res;
+      video.onerror = () => rej(new Error('Il browser non riesce a leggere questo video (codec non supportato).'));
+    });
+  } catch (e) { notify(e.message, 'error'); URL.revokeObjectURL(url); return; }
+  video.onloadedmetadata = video.onerror = null;
+  if (video.readyState < 2) {   // attende il primo frame (max 4 s)
+    await new Promise((res) => { const f = () => { video.removeEventListener('loadeddata', f); res(); }; video.addEventListener('loadeddata', f); setTimeout(f, 4000); });
+  }
+  state.video = { name: file.name, file, url, duration: video.duration, width: video.videoWidth, height: video.videoHeight, fps: null };
+  state.blocks = []; state.selectedId = null; state.serverId = null; state.playing = false;
+  const saved = loadProject(file.name);
+  if (saved && Array.isArray(saved.blocks)) {
+    const D = video.duration;
+    state.blocks = saved.blocks.filter((b) => b.start < D).map((b) => ({ ...b, end: Math.min(b.end, D) }));
+    state.text = saved.text ?? state.text; state.position = saved.position || state.position; state.align = saved.align || state.align;
+    state.language = saved.language || state.language; state.selectedTemplate = saved.selectedTemplate || null;
+    notify(`Progetto ripristinato dal salvataggio automatico (${state.blocks.length} blocchi).`, 'ok');
+  } else notify(null);
+  video.currentTime = 0;
+  emit('video'); emit('blocks'); emit('selection'); emit('settings'); emit('text');
+  redraw();
+}
+
+export function togglePlay() {
+  if (!state.video) return;
+  if (video.paused) { if (video.ended || video.currentTime >= state.video.duration - 0.03) video.currentTime = 0; video.play().catch(() => {}); }
+  else video.pause();
+}
+export function seek(t) {
+  if (!state.video) return;
+  video.currentTime = Math.max(0, Math.min(state.video.duration, t));
+  redraw();
+}
+
+function isTextTarget(t) {
+  return t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['button', 'checkbox', 'radio'].includes(t.type)) || t.tagName === 'SELECT');
+}
+function onKey(e) {
+  if (isTextTarget(e.target)) return;
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) togglePlay(); }
+  else if (e.key === 'Escape') { if (state.selectedId) select(null); }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedId) { e.preventDefault(); deleteBlock(state.selectedId); }
+  else if (e.key === 'ArrowLeft' && state.video) seek(video.currentTime - (e.shiftKey ? 1 : 0.1));
+  else if (e.key === 'ArrowRight' && state.video) seek(video.currentTime + (e.shiftKey ? 1 : 0.1));
+}
+
+function toFrame(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * pw / r.width, y: (e.clientY - r.top) * ph / r.height };
+}
+function hit(e) {
+  const p = toFrame(e), pad = 8 * pw / canvas.getBoundingClientRect().width;
+  const act = activeBlocks(curTime());
+  for (let i = act.length - 1; i >= 0; i--) {
+    const bb = bboxOf(act[i], pw, ph);
+    if (bb && p.x >= bb.x - pad && p.x <= bb.x + bb.w + pad && p.y >= bb.y - pad && p.y <= bb.y + bb.h + pad) return act[i];
+  }
+  return null;
+}
+function onClick(e) {
+  if (!state.video) { openPicker(); return; }
+  const b = hit(e);
+  select(b ? b.id : null);
+}
+function onDblClick(e) {
+  if (!state.video) return;
+  const b = hit(e);
+  if (b) { select(b.id); openInline(b); }
+}
+
+function openInline(b) {
+  if (!video.paused) video.pause();
+  const bb = bboxOf(b, pw, ph); if (!bb) return;
+  const k = box.clientWidth / pw;
+  const w = Math.max(220, Math.min(box.clientWidth - 8, bb.w * k + 30));
+  const cx = (bb.x + bb.w / 2) * k, cy = (bb.y + bb.h / 2) * k;
+  inline.style.width = w + 'px';
+  inline.style.left = Math.max(4, Math.min(box.clientWidth - w - 4, cx - w / 2)) + 'px';
+  inline.style.top = Math.max(4, Math.min(box.clientHeight - 40, cy - 17)) + 'px';
+  inline.value = b.text; inline.hidden = false;
+  editing = { id: b.id };
+  inline.focus(); inline.select();
+}
+function closeInline(commit) {
+  if (!editing) return;
+  const { id } = editing; editing = null;
+  const val = inline.value; inline.hidden = true;
+  if (commit && getBlock(id) && val.trim() !== getBlock(id).text) setBlockText(id, val);
+  redraw();
+}
+
+function drawCover() {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, pw, ph);
+  if (!state.video || video.readyState < 2) return;
+  const vw = video.videoWidth, vh = video.videoHeight; if (!vw || !vh) return;
+  const s = Math.max(pw / vw, ph / vh), sw = pw / s, sh = ph / s;
+  ctx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, pw, ph);
+}
+function draw() {
+  const t = curTime();
+  drawCover();
+  if (!state.video) return;
+  drawOverlay(ctx, pw, ph, t);
+  const b = getBlock(state.selectedId);
+  if (b && b.templateId && t >= b.start && t < b.end) {
+    const bb = bboxOf(b, pw, ph);
+    if (bb) {
+      ctx.save(); ctx.strokeStyle = '#3aa0ff'; ctx.lineWidth = Math.max(2, pw / 640); ctx.setLineDash([pw / 100, pw / 160]);
+      const p = pw / 100; ctx.strokeRect(bb.x - p, bb.y - p, bb.w + 2 * p, bb.h + 2 * p); ctx.restore();
+    }
+  }
+}
+export const perf = { draws: 0, ms: 0, max: 0, reset() { this.draws = 0; this.ms = 0; this.max = 0; } };
+function loop() {
+  let d = 0;
+  if (dirty || (state.video && !video.paused)) {
+    dirty = false; const t0 = performance.now();
+    try { draw(); } catch (e) { console.error(e); }
+    d = performance.now() - t0; perf.draws++; perf.ms += d; if (d > perf.max) perf.max = d;
+  }
+  // pre-riscalda i template (uno per frame): in pausa tutti i blocchi (prima i più vicini), in play solo i prossimi 2 s e solo se il frame è stato leggero
+  if (state.video && state.blocks.length && !editing && (video.paused || d < 10)) {
+    try { const ct = video.currentTime; if (!warmOne(ct, pw, ph, 3) && video.paused) warmOne(ct, pw, ph); } catch (e) { console.error(e); }
+  }
+  if (state.video) {
+    const t = video.currentTime, lab = fmtTime(t) + ' / ' + fmtTime(state.video.duration);
+    if (lab !== lastLabel) { lastLabel = lab; $('#timeLabel').textContent = lab; }
+    onPlayhead(t);
+  }
+  requestAnimationFrame(loop);
+}

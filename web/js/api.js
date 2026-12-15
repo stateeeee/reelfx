@@ -1,0 +1,57 @@
+// Client API del server ReelFX (SPEC §9). Tutte le chiamate lanciano Error con messaggio leggibile.
+const params = new URLSearchParams(location.search);
+const BASE = (params.get('api') || '').replace(/\/$/, '');
+
+async function parse(r) {
+  if (!r.ok) {
+    let msg = `HTTP ${r.status}`;
+    try { const j = await r.json(); msg = j.detail || j.error || msg; } catch (_) { /* ignore */ }
+    throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+  }
+  return r.json();
+}
+const post = (url, body) => fetch(BASE + url, {
+  method: 'POST',
+  headers: body && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : undefined,
+  body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
+}).then(parse);
+
+export async function health(timeoutMs = 2500) {
+  const ctl = new AbortController();
+  const to = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(BASE + '/api/health', { cache: 'no-store', signal: ctl.signal });
+    const j = await parse(r);
+    if (!j || j.ok === false) throw new Error('health non ok');
+    return j;
+  } finally { clearTimeout(to); }
+}
+
+export function upload(file) {
+  const fd = new FormData();
+  fd.append('file', file, file.name);
+  return post('/api/upload', fd);
+}
+export const transcribe = (id, language) => post('/api/transcribe', { id, language });
+export const getJob = (job) => fetch(BASE + '/api/jobs/' + job, { cache: 'no-store' }).then(parse);
+
+/** Interroga il job finché done/error. onProgress({stage, progress, status}). */
+export async function pollJob(job, onProgress, { interval = 700, signal } = {}) {
+  for (;;) {
+    if (signal?.aborted) throw new Error('annullato');
+    const j = await getJob(job);
+    if (onProgress) onProgress(j);
+    if (j.status === 'done') return j.result ?? j;
+    if (j.status === 'error') throw new Error(j.error || 'errore sul server');
+    await new Promise((r) => setTimeout(r, interval));
+  }
+}
+
+export const exportStart = (p) => post('/api/export/start', p);
+export function exportFrames(job, files) {
+  const fd = new FormData();
+  for (const f of files) fd.append('files', f.blob, f.name);
+  return post(`/api/export/${job}/frames`, fd);
+}
+export const exportFinish = (job) => post(`/api/export/${job}/finish`);
+export const exportFileUrl = (job) => `${BASE}/api/export/${job}/file`;

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReelFX</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="start">
+  <h1>ReelFX</h1>
+  <p>Sottotitoli animati per i tuoi reel. Scegli il formato del video:</p>
+  <div class="fmt">
+    <button type="button" data-aspect="16:9"><span class="shape r169"></span><b>16:9</b><small>1920 × 1080 · orizzontale</small></button>
+    <button type="button" data-aspect="9:16"><span class="shape r916"></span><b>9:16</b><small>1080 × 1920 · verticale</small></button>
+  </div>
+  <div id="bootMsg"></div>
+</div>
+
+<div id="app" hidden>
+  <section id="stageCol">
+    <div id="canvasArea">
+      <div id="canvasBox">
+        <canvas id="stage"></canvas>
+        <div id="emptyHint"><b>Clicca qui per caricare un video</b><span>oppure usa "Carica video" nel pannello</span></div>
+        <input id="inlineEdit" type="text" hidden spellcheck="false" autocomplete="off">
+      </div>
+    </div>
+    <div id="transport">
+      <button id="btnPlay" type="button" title="Play / Pausa (barra spaziatrice)"><span class="ico"></span></button>
+      <span id="timeLabel">0:00.00 / 0:00.00</span>
+      <span class="hint">Spazio = play/pausa · doppio clic sul testo = modifica · Esc = deseleziona · Canc = elimina blocco</span>
+    </div>
+    <div id="timeline" class="empty">
+      <div id="tlRuler"></div>
+      <div id="tlTrack"></div>
+      <div id="playhead"><i></i></div>
+      <div id="tlEmpty">La timeline apparirà dopo aver caricato un video e premuto Start.</div>
+    </div>
+  </section>
+
+  <div id="splitter" title="Trascina per ridimensionare"></div>
+
+  <aside id="panel">
+    <div id="msgBar" class="msg" hidden></div>
+    <div id="serverBanner" class="banner" hidden>
+      <b>Server non raggiungibile.</b> Puoi comunque modificare e vedere l'anteprima, ma Auto, l'allineamento all'audio e l'esportazione non sono disponibili.
+      <button id="btnRetry" type="button">Riprova</button>
+    </div>
+
+    <section>
+      <h3>Source</h3>
+      <div class="row"><button id="btnSource" type="button">Carica video…</button><span id="srcName" class="grow ell">nessun video</span></div>
+      <div class="row small"><button id="btnAspect" type="button" class="link">Formato</button><span id="uploadStatus" class="muted"></span></div>
+    </section>
+
+    <section>
+      <h3>Testo</h3>
+      <textarea id="txt" rows="4" placeholder="sto contando i soldi, non mi fermo più, ..."></textarea>
+      <div class="muted small">Le virgole separano i blocchi (un blocco = un sottotitolo).</div>
+      <div class="row">
+        <button id="btnAuto" type="button" disabled>Auto</button>
+        <select id="lang" class="small-sel" title="Lingua del parlato">
+          <option value="it">Italiano</option><option value="auto">Auto</option><option value="en">English</option>
+        </select>
+        <span class="muted small grow">Separa la voce, trascrive e crea i sottotitoli.</span>
+      </div>
+      <div id="autoStatus" hidden><span id="autoLabel"></span><progress id="autoProg" max="1"></progress></div>
+    </section>
+
+    <section>
+      <h3>Template</h3>
+      <div id="grid"></div>
+    </section>
+
+    <section>
+      <h3>Posizione</h3>
+      <div class="seg" id="segPos"><button type="button" data-v="top">Alto</button><button type="button" data-v="center">Centro</button><button type="button" data-v="bottom">Basso</button></div>
+      <h3>Allineamento</h3>
+      <div class="seg" id="segAlign"><button type="button" data-v="left">Sinistra</button><button type="button" data-v="center">Centro</button><button type="button" data-v="right">Destra</button></div>
+      <div id="scopeHint" class="muted small"></div>
+    </section>
+
+    <section id="blockEd" hidden>
+      <h3>Blocco selezionato</h3>
+      <input id="bText" type="text" spellcheck="false" autocomplete="off">
+      <div class="row small">
+        <label>Inizio <input id="bStart" type="number" step="0.01" min="0"></label>
+        <label>Fine <input id="bEnd" type="number" step="0.01" min="0"></label>
+        <span class="grow muted">Template: <b id="bTpl"></b></span>
+        <button id="bDelete" type="button" class="link danger">Elimina</button>
+      </div>
+    </section>
+
+    <div id="actions">
+      <div class="row">
+        <button id="btnStart" type="button" class="primary" disabled>Start</button>
+        <button id="btnChange" type="button" disabled>Change</button>
+        <button id="btnExport" type="button" disabled>Esporta MP4</button>
+      </div>
+      <progress id="expProg" max="1" hidden></progress>
+      <div id="expStatus" class="small"></div>
+      <a id="expLink" hidden>Scarica</a>
+    </div>
+  </aside>
+</div>
+<input id="fileInput" type="file" accept="video/*" hidden>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

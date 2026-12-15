@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="it">
+<head><meta charset="utf-8"><title>ReelFX — harness motore</title>
+<style>body{margin:0;background:#222;color:#ddd;font:13px sans-serif}canvas{background:transparent;max-width:100%}</style>
+</head>
+<body>
+<div id="info">harness: window.renderAt(tplId, t, pieces) → dataURL PNG 1920x1080 trasparente</div>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script type="module">
+import * as engine from '../js/engine/index.js';
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+window.engine = engine;
+window.engineReady = (async () => {
+  try {
+    await engine.loadEngine('../');
+    window.engineError = null;
+  } catch (e) { window.engineError = String(e && e.stack || e); throw e; }
+})();
+window.renderAt = async (tplId, t, pieces = null) => {
+  await window.engineReady;
+  const tpl = engine.getTemplateData(tplId);
+  canvas.width = tpl.width; canvas.height = tpl.height;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  engine.renderTemplateFrame(ctx, tplId, t, pieces);
+  return canvas.toDataURL('image/png');
+};
+// anteprima manuale: render.html?tpl=txt1&t=1.0
+const q = new URLSearchParams(location.search);
+if (q.get('tpl')) window.renderAt(q.get('tpl'), parseFloat(q.get('t') || '1'));
+</script>
+</body>
+</html>

@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>ReelFX — prova effetti</title>
+<style>
+  body { font: 13px/1.4 -apple-system, system-ui, sans-serif; background: #222; color: #ddd; margin: 12px; }
+  h1 { font-size: 16px; margin: 0 0 8px; }
+  pre { background: #111; padding: 8px; white-space: pre-wrap; }
+  canvas { background: repeating-conic-gradient(#555 0 25%, #666 0 50%) 0 0 / 24px 24px; display: block; margin: 6px 0; max-width: 100%; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row figure { margin: 0; }
+  figcaption { font-size: 12px; color: #aaa; }
+</style>
+</head>
+<body>
+<h1>Prova effetti AE (web/js/engine/effects.js)</h1>
+<p>Parametri URL: <code>?gt=1</code> confronti con i frame AE di <code>tools/gt</code> (servire la cartella <code>reel-app/</code> come radice),
+<code>?bench=1</code> benchmark, <code>?gallery=1</code> galleria (default: tutto).
+I PNG GT sono salvati premoltiplicati: i confronti sono fatti su valori premoltiplicati 0–255.</p>
+<pre id="out">in corso…</pre>
+<div id="gallery" class="row"></div>
+<script type="module">
+import { applyEffects, CAL, shadowSigma } from '../js/engine/effects.js';
+
+const Q = new URLSearchParams(location.search);
+const ALL = !Q.has('gt') && !Q.has('bench') && !Q.has('gallery') && !Q.has('synth');
+const R = { cal: CAL, gt: {}, synth: {}, bench: {}, errors: [] };
+const out = document.getElementById('out');
+const log = () => { out.textContent = JSON.stringify(R, null, 1); };
+
+// ------------------------------------------------------------------ helpers
+const ev = (P) => (P && P.v !== undefined ? P.v : P);
+const P = (v) => ({ v });
+function fx(type, mn, vals) { // vals: {indice: valore}
+  const params = {};
+  for (const [i, v] of Object.entries(vals)) params[`${mn}-${String(i).padStart(4, '0')}`] = P(v);
+  return { type, mn, enabled: true, params };
+}
+const shadow = (o) => fx('dropShadow', 'ADBE Drop Shadow', { 1: [0, 0, 0, 1], 2: 127.5, 3: 135, 4: 5, 5: 0, 6: 0, ...o });
+const blur = (o) => fx('gaussianBlur', 'ADBE Gaussian Blur 2', { 1: 0, 2: 1, 3: 1, ...o });
+const glow = (o) => fx('glow', 'ADBE Glo2', { 1: 2, 2: 153, 3: 10, 4: 1, 5: 2, 6: 3, 7: 1, 8: 3, 9: 1, 10: 0, 11: 0.5, 12: [1, 1, 1, 0], 13: [0, 0, 0, 0], 14: 1, ...o });
+const sweep = (o) => fx('lightSweep', 'CC Light Sweep', { 1: [960, 540], 2: -30, 3: 3, 4: 50, 5: 25, 6: 50, 7: 4, 8: [1, 0.98039, 0.94118, 1], 9: 1, ...o });
+const ramp = (o) => fx('gradientRamp', 'ADBE Ramp', { 1: [960, 0], 2: [0, 0, 0, 1], 3: [960, 1080], 4: [1, 1, 1, 1], 5: 1, 6: 0, 7: 0, ...o });
+const xform = (o) => fx('transform', 'ADBE Geometry2', { 1: [960, 540], 2: [960, 540], 11: 1, 3: 100, 4: 100, 5: 0, 6: 0, 7: 0, 8: 100, 9: 1, 10: 0, 12: 1, ...o });
+const strobe = (o) => fx('strobe', 'ADBE Strobe', { 1: [0, 0, 0, 1], 2: 75, 3: 0.2, 4: 0.1, 5: 25, 6: 1, 7: 1, 8: 0, ...o });
+const scatter = (o) => fx('scatterize', 'CC Scatterize', { 1: 0, 2: 0, 3: 0, 4: 1, ...o });
+
+function newCanvas(w, h) { const c = new OffscreenCanvas(w, h); return [c, c.getContext('2d', { willReadFrequently: true })]; }
+async function loadGT(name) {
+  const r = await fetch('../../tools/gt/' + name);
+  if (!r.ok) throw new Error('GT non raggiungibile: ' + name);
+  const bmp = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const [c, ctx] = newCanvas(bmp.width, bmp.height);
+  ctx.drawImage(bmp, 0, 0);
+  // i valori RGB nel PNG sono già premoltiplicati: li leggiamo così come sono
+  return ctx.getImageData(0, 0, bmp.width, bmp.height);
+}
+// canvas sorgente in coordinate comp (layerToComp = identità, ox=oy=0, density=1)
+function sourceFromMask(gt, sel, color) {
+  const W = gt.width, H = gt.height;
+  const [c, ctx] = newCanvas(W, H);
+  const id = ctx.createImageData(W, H);
+  const d = gt.data, o = id.data;
+  for (let i = 0, p = 0; p < W * H; p++, i += 4) {
+    const x = p % W, y = (p / W) | 0;
+    const a = d[i + 3];
+    if (!a || !sel(x, y, d[i], d[i + 1], d[i + 2], a)) continue;
+    o[i] = color[0] * 255; o[i + 1] = color[1] * 255; o[i + 2] = color[2] * 255; o[i + 3] = a;
+  }
+  ctx.putImageData(id, 0, 0);
+  return { canvas: c, ox: 0, oy: 0, density: 1 };
+}
+// legge il risultato come immagine comp 1920x1080 premoltiplicata
+function toComp(img, W = 1920, H = 1080) {
+  const [c, ctx] = newCanvas(W, H);
+  ctx.drawImage(img.canvas, -img.ox, -img.oy);
+  const id = ctx.getImageData(0, 0, W, H);
+  const d = id.data;
+  for (let i = 0; i < d.length; i += 4) { const a = d[i + 3] / 255; d[i] *= a; d[i + 1] *= a; d[i + 2] *= a; }
+  return id;
+}
+const INFO = { time: 0, exprTime: 0, fps: 24, compW: 1920, compH: 1080, layerIndex: 1, seed: 1, layerToComp: [1, 0, 0, 1, 0, 0] };
+function stats(diffs) {
+  if (!diffs.length) return null;
+  let s = 0, s2 = 0, m = 0;
+  for (const v of diffs) { s += Math.abs(v); s2 += v * v; m = Math.max(m, Math.abs(v)); }
+  return { n: diffs.length, mae: +(s / diffs.length).toFixed(2), rmse: +Math.sqrt(s2 / diffs.length).toFixed(2), max: Math.round(m), bias: +(diffs.reduce((a, b) => a + b, 0) / diffs.length).toFixed(2) };
+}
+function dilate(mask, W, H, r) {
+  const out = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (!mask[y * W + x]) continue;
+    for (let dy = -r; dy <= r; dy++) { const yy = y + dy; if (yy < 0 || yy >= H) continue;
+      for (let dx = -r; dx <= r; dx++) { const xx = x + dx; if (xx >= 0 && xx < W) out[yy * W + xx] = 1; } }
+  }
+  return out;
+}
+
+// ?dump=1: salva ritagli del risultato (premoltiplicato, come i GT) in window.__DUMP (data URL PNG)
+window.__DUMP = {};
+function dumpImage(name, id, x, y, w, h) {
+  const [c, ctx] = newCanvas(w, h);
+  const o = ctx.createImageData(w, h);
+  for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) {
+    const i = ((y + yy) * id.width + (x + xx)) * 4, j = (yy * w + xx) * 4;
+    o.data[j] = id.data[i]; o.data[j + 1] = id.data[i + 1]; o.data[j + 2] = id.data[i + 2]; o.data[j + 3] = 255;
+  }
+  ctx.putImageData(o, 0, 0);
+  window.__DUMP[name] = c.convertToBlob().then((b) => new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(b); }));
+}
+
+// ------------------------------------------------------------------ confronti con i GT
+async function gtTests() {
+  // 1) CC Light Sweep, TXT 21 layer 2 "TXTFX" (solo 2 sweep), t=1.6683: sweep1 sharp fermo a [221,376], sweep2 smooth [695.67,376]
+  {
+    const gt = await loadGT('TXT21_f20_t1.6683.png');
+    const rows = (y) => y >= 440 && y <= 605;
+    const col = [0.29087, 0.20901, 1];
+    const src = sourceFromMask(gt, (x, y) => rows(y), col);
+    const fxs = [sweep({ 1: [221, 376], 3: 3 }), sweep({ 1: [695.67389, 376], 3: 2 })];
+    const res = toComp(applyEffects(fxs, src, ev, INFO));
+    const base = toComp(src);
+    const dG = [], dG0 = [], dAll = [], dBand = [];
+    const d = gt.data;
+    for (let y = 440; y <= 605; y++) for (let x = 0; x < 1920; x++) {
+      const i = (y * 1920 + x) * 4; if (d[i + 3] < 255) continue;
+      dG.push(res.data[i + 1] - d[i + 1]); dG0.push(base.data[i + 1] - d[i + 1]);
+      for (let c = 0; c < 3; c++) dAll.push(res.data[i + c] - d[i + c]);
+      if (d[i + 1] > 60) dBand.push(res.data[i + 1] - d[i + 1]);
+    }
+    R.gt.lightSweep_TXT21 = { G_effect: stats(dG), G_without_effect: stats(dG0), RGB_effect: stats(dAll), G_lit_pixels: stats(dBand) };
+    if (Q.has('dump')) dumpImage('sweep_TXT21', res, 560, 430, 900, 190);
+    log();
+  }
+  // 2) Drop Shadow, TXT 17 layer 4 "HERE" (bianco), t=1.6683: opacità 146.5, dir 135, dist 10, morbidezza 44
+  {
+    const gt = await loadGT('TXT17_f20_t1.6683.png');
+    const box = (x, y) => x >= 900 && x <= 1420 && y >= 480 && y <= 800;
+    const white = (r, g, b, a) => r > 0.85 * a && g > 0.85 * a && b > 0.85 * a;
+    const src = sourceFromMask(gt, (x, y, r, g, b, a) => box(x, y) && white(r, g, b, a), [1, 1, 1]);
+    const res = toComp(applyEffects([shadow({ 2: 146.5, 4: 10, 5: 44 })], src, ev, INFO));
+    const W = 1920, H = 1080, d = gt.data;
+    const other = new Uint8Array(W * H);
+    for (let p = 0; p < W * H; p++) { const i = p * 4; if (d[i + 3] && (d[i] > 3 || d[i + 1] > 3 || d[i + 2] > 3)) other[p] = 1; }
+    const near = dilate(other, W, H, 3);
+    const dA = [], dA0 = [];
+    for (let y = 480; y <= 800; y++) for (let x = 900; x <= 1420; x++) {
+      const p = y * W + x, i = p * 4;
+      if (near[p]) continue; // solo pixel di sola ombra (neri) o vuoti, lontani dal testo
+      dA.push(res.data[i + 3] - d[i + 3]);
+      // confronto con sigma lineare 0.29*morbidezza (ipotesi scartata)
+    }
+    // stessa prova con la vecchia ipotesi sigma = 0.29 * morbidezza
+    const saveA = CAL.SHADOW_SIGMA_A, saveP = CAL.SHADOW_SIGMA_P;
+    CAL.SHADOW_SIGMA_A = 0.29; CAL.SHADOW_SIGMA_P = 1;
+    const res0 = toComp(applyEffects([shadow({ 2: 146.5, 4: 10, 5: 44 })], src, ev, INFO));
+    CAL.SHADOW_SIGMA_A = saveA; CAL.SHADOW_SIGMA_P = saveP;
+    for (let y = 480; y <= 800; y++) for (let x = 900; x <= 1420; x++) {
+      const p = y * W + x, i = p * 4; if (near[p]) continue; dA0.push(res0.data[i + 3] - d[i + 3]);
+    }
+    R.gt.dropShadow_TXT17 = { alpha_calibrated: stats(dA), alpha_if_sigma_0_29x: stats(dA0) };
+    log();
+  }
+  // 3) Drop Shadow duro, TXT 18 layer 3 "HERE", t=2.002: dist 10, morbidezza 0
+  {
+    const gt = await loadGT('TXT18_f24_t2.0020.png');
+    const box = (x, y) => x >= 800 && x <= 1140 && y >= 640 && y <= 760;
+    const src = sourceFromMask(gt, (x, y, r, g, b, a) => box(x, y) && g > 0.5 * a, [0.91, 0.63, 1]);
+    const res = toComp(applyEffects([shadow({ 2: 127.5, 4: 10, 5: 0 })], src, ev, INFO));
+    const d = gt.data, dA = [];
+    for (let y = 650; y <= 760; y++) for (let x = 810; x <= 1140; x++) {
+      const i = (y * 1920 + x) * 4;
+      if (d[i] || d[i + 1] || d[i + 2]) continue;
+      dA.push(res.data[i + 3] - d[i + 3]);
+    }
+    R.gt.dropShadowHard_TXT18 = { alpha: stats(dA) };
+    log();
+  }
+  // 4) Glow, TXT 11 layer 2 "LYRICS" rosso, t=2.002: soglia 153, raggio 46, intensità 0.5, dietro, aggiungi
+  {
+    const gt = await loadGT('TXT11_f24_t2.0020.png');
+    const W = 1920, H = 1080, d = gt.data;
+    const red = (r, g, b, a) => r > 0.7 * a && g < 0.4 * a && a > 0;
+    const src = sourceFromMask(gt, (x, y, r, g, b, a) => red(r, g, b, a), [1, 0, 0.02353]);
+    const res = toComp(applyEffects([glow({ 3: 46, 4: 0.5 })], src, ev, INFO));
+    const white = new Uint8Array(W * H), srcm = new Uint8Array(W * H);
+    for (let p = 0; p < W * H; p++) { const i = p * 4; if (d[i + 3] > 200 && d[i + 1] > 0.6 * d[i + 3]) white[p] = 1; if (d[i + 3] > 0 && red(d[i], d[i + 1], d[i + 2], d[i + 3])) srcm[p] = 1; }
+    const nw = dilate(white, W, H, 8), ns = dilate(srcm, W, H, 2);
+    const dA = [], dR = [], dA0 = [];
+    for (let y = 300; y < 900; y++) for (let x = 300; x < 1700; x++) {
+      const p = y * W + x, i = p * 4;
+      if (nw[p] || ns[p]) continue;
+      dA.push(res.data[i + 3] - d[i + 3]); dR.push(res.data[i] - d[i]); dA0.push(0 - d[i + 3]);
+    }
+    R.gt.glow_TXT11 = { halo_alpha: stats(dA), halo_R_premult: stats(dR), halo_alpha_without_effect: stats(dA0) };
+    log();
+  }
+  // 5) Glow forte, TXT 6 layer 2 "LYRICS" blu, t=1.6683: raggio 208, intensità 2.24 (seguito da uno sweep: confronto solo alpha)
+  {
+    const gt = await loadGT('TXT6_f20_t1.6683.png');
+    const W = 1920, H = 1080, d = gt.data;
+    const blue = (r, g, b, a) => b > 0.7 * a && g < 0.3 * a && a > 0;
+    const src = sourceFromMask(gt, (x, y, r, g, b, a) => blue(r, g, b, a), [0.17859, 0, 1]);
+    const res = toComp(applyEffects([glow({ 3: 208, 4: 2.24 })], src, ev, INFO));
+    const white = new Uint8Array(W * H), srcm = new Uint8Array(W * H);
+    for (let p = 0; p < W * H; p++) { const i = p * 4; if (d[i + 3] > 200 && d[i + 1] > 0.6 * d[i + 3]) white[p] = 1; if (blue(d[i], d[i + 1], d[i + 2], d[i + 3])) srcm[p] = 1; }
+    const nw = dilate(white, W, H, 8), ns = dilate(srcm, W, H, 2);
+    const dA = [], dB = [];
+    for (let y = 200; y < 900; y += 1) for (let x = 300; x < 1700; x += 1) {
+      const p = y * W + x, i = p * 4;
+      if (nw[p] || ns[p]) continue;
+      dA.push(res.data[i + 3] - d[i + 3]); dB.push(res.data[i + 2] - d[i + 2]);
+    }
+    R.gt.glow_TXT6 = { halo_alpha: stats(dA), halo_B_premult: stats(dB) };
+    log();
+  }
+  // 6) Scala sfumatura, TXT 16 layer 3 "Here", t=2.002 (y>700: solo questo layer). Confronto G sui pixel senza luce sweep (B basso)
+  {
+    const gt = await loadGT('TXT16_f24_t2.0020.png');
+    const sel = (x, y, r, g, b, a) => y > 700 && x > 1150 && x < 1650;
+    const src = sourceFromMask(gt, sel, [1, 1, 1]);
+    const res = toComp(applyEffects([ramp({ 1: [1326.97142, 652.05713], 2: [1, 0.7205, 0, 1], 3: [1348.57143, 903.08572], 4: [1, 0, 0, 1] })], src, ev, INFO));
+    const d = gt.data, dG = [], dR = [];
+    for (let y = 701; y < 1000; y++) for (let x = 1151; x < 1650; x++) {
+      const i = (y * 1920 + x) * 4;
+      if (d[i + 3] < 250 || d[i + 2] > 25) continue;
+      dG.push(res.data[i + 1] - d[i + 1]); dR.push(res.data[i] - d[i]);
+    }
+    R.gt.gradientRamp_TXT16 = { G: stats(dG), R: stats(dR) };
+    log();
+  }
+  // 7) Strobe: TXT16 layer 2, fotogrammi scuriti nel GT (0.25, 0.58, 0.92, 1.17, 1.50, 1.84 s su 23 campioni) ~26%
+  {
+    const ts = []; for (let f = 2; f <= 24; f++) ts.push(+(f * 2 / 23.976).toFixed(4));
+    let on = 0;
+    const src = (() => { const [c, ctx] = newCanvas(8, 8); ctx.fillStyle = '#fa0'; ctx.fillRect(0, 0, 8, 8); return { canvas: c, ox: 0, oy: 0, density: 1 }; })();
+    for (const t of ts) {
+      const r = applyEffects([strobe({})], src, ev, { ...INFO, time: t, exprTime: t });
+      if (r.canvas !== src.canvas) on++;
+    }
+    R.gt.strobe_TXT16 = { gt_fraction_dark: +(6 / 23).toFixed(3), ours_fraction_dark: +(on / ts.length).toFixed(3), note: 'sequenza casuale non riproducibile: confrontata solo la frequenza' };
+    log();
+  }
+}
+
+// ------------------------------------------------------------------ verifiche sintetiche dell'implementazione
+function profileSigma(img, y, x0, x1) {
+  // sigma da larghezza 16%-84% del profilo alpha lungo x (bordo sinistro di un rettangolo pieno)
+  const [c, ctx] = newCanvas(img.canvas.width, img.canvas.height);
+  ctx.drawImage(img.canvas, 0, 0);
+  const d = ctx.getImageData(0, Math.round(y + img.oy), c.width, 1).data;
+  // campioni ai centri dei pixel, incroci interpolati linearmente
+  const xs = [], vs = [];
+  for (let px = Math.floor(x0 + img.ox); px <= Math.ceil(x1 + img.ox); px++) { xs.push(px + 0.5 - img.ox); vs.push((d[px * 4 + 3] || 0) / 255); }
+  const amax = Math.max(...vs);
+  const cross = (lv) => {
+    for (let i = 1; i < vs.length; i++) if (vs[i - 1] / amax < lv && vs[i] / amax >= lv) {
+      const a = vs[i - 1] / amax, b = vs[i] / amax; return xs[i - 1] + ((lv - a) / (b - a)) * (xs[i] - xs[i - 1]);
+    }
+    return null;
+  };
+  const a16 = cross(0.1587), a84 = cross(0.8413);
+  return a16 !== null && a84 !== null ? (a84 - a16) / 2 : null;
+}
+function rectLayer(w, h, color = '#fff', density = 1) {
+  const pad = 0;
+  const [c, ctx] = newCanvas(w * density, h * density);
+  ctx.fillStyle = color; ctx.fillRect(0, 0, w * density, h * density);
+  return { canvas: c, ox: 0, oy: 0, density };
+}
+function synthTests() {
+  // blur 9 -> sigma 2.61 ; blur 20 -> 5.8
+  for (const b of [9, 20]) {
+    const r = applyEffects([blur({ 1: b })], rectLayer(400, 400), ev, INFO);
+    R.synth['blur_' + b] = { expected_sigma: +(b * CAL.BLUR_SIGMA_PER_UNIT).toFixed(2), measured_sigma: +profileSigma(r, 200, -30, 60).toFixed(2) };
+  }
+  // ombra morbidezza 44 -> sigma 9.33 (rettangolo, solo ombra)
+  {
+    const r = applyEffects([shadow({ 4: 0, 5: 44, 6: 1, 2: 255 })], rectLayer(400, 400), ev, INFO);
+    R.synth.shadow_soft44 = { expected_sigma: +shadowSigma(44).toFixed(2), measured_sigma: +profileSigma(r, 200, -50, 80).toFixed(2) };
+  }
+  // stessa cosa con layer scalato al 228% e densità 2.28: la sigma in px comp deve restare uguale (effetti in spazio comp)
+  {
+    const s = 2.28;
+    const L = rectLayer(400 / s, 400 / s, '#fff', s);
+    const r = applyEffects([shadow({ 4: 0, 5: 44, 6: 1, 2: 255 })], L, ev, { ...INFO, layerToComp: [s, 0, 0, s, 0, 0] });
+    // misura nel canvas (px canvas = px comp perché density = scala)
+    R.synth.shadow_soft44_layer228 = { expected_sigma_comp: +shadowSigma(44).toFixed(2), measured_sigma_comp: +profileSigma(r, 200, -50, 80).toFixed(2) };
+  }
+  // glow: colore non premoltiplicato dell'alone = min(1, I * colore)
+  {
+    const L = rectLayer(300, 300, '#ff0000');
+    const r = applyEffects([glow({ 3: 40, 4: 0.5 })], L, ev, INFO);
+    const [c, ctx] = newCanvas(r.canvas.width, r.canvas.height); ctx.drawImage(r.canvas, 0, 0);
+    const px = ctx.getImageData(Math.round(r.ox - 10), Math.round(r.oy + 150), 1, 1).data;
+    R.synth.glow_halo_red_I05 = { straight_R: +(px[0] / 255).toFixed(3), alpha: +(px[3] / 255).toFixed(3), expected_straight_R: 0.5 };
+  }
+  // convenzione coordinate: layer scalato x2 traslato; Center dello sweep in coordinate comp
+  {
+    const s = 2, L2C = [s, 0, 0, s, 400, 200]; // layer (0,0) -> comp (400,200)
+    const L = rectLayer(600, 300, '#000', s);  // copre comp x 400..1600, y 200..800
+    const r = applyEffects([sweep({ 1: [1000, 500], 2: 0, 3: 1, 4: 50, 5: 100, 6: 0 })], L, ev, { ...INFO, layerToComp: L2C });
+    const [c, ctx] = newCanvas(r.canvas.width, r.canvas.height); ctx.drawImage(r.canvas, 0, 0);
+    const y = Math.round(r.oy + 150 * s);
+    const d = ctx.getImageData(0, y, c.width, 1).data;
+    let best = -1, bx = 0;
+    for (let x = 0; x < c.width; x++) if (d[x * 4] > best) { best = d[x * 4]; bx = x; }
+    const compX = (bx - r.ox) / s * s + 400; // canvas px -> layer -> comp
+    R.synth.sweep_center_comp = { expected_comp_x: 1000, measured_comp_x: compX, peak: best };
+  }
+}
+
+// ------------------------------------------------------------------ benchmark
+function textLayer(w, h, text, color = '#e00') {
+  const [c, ctx] = newCanvas(w, h);
+  ctx.fillStyle = color;
+  ctx.font = `900 ${Math.round(h * 0.8)}px Impact, Arial Black, sans-serif`;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 10, h / 2, w - 20);
+  return { canvas: c, ox: w / 2, oy: h / 2, density: 2 };
+}
+function bench() {
+  const L = textLayer(1800, 700, 'LYRICS');  // 1.26 MP (densità 2 => layer al 200%)
+  const info = { ...INFO, layerToComp: [2, 0, 0, 2, 960, 540] }; // densità 2 = scala 200%: canvas px = comp px
+  const cases = {
+    dropShadow: [shadow({ 4: 16, 5: 60 })],
+    gaussianBlur_9: [blur({ 1: 9 })],
+    glow_r213: [glow({ 3: 213, 4: 0.78 })],
+    glow_r46: [glow({ 3: 46, 4: 0.5 })],
+    lightSweep: [sweep({ 1: [900, 500] })],
+    lightSweep_x2_edges: [sweep({ 1: [900, 500] }), sweep({ 1: [1130, 724], 3: 1, 6: 75 })],
+    gradientRamp: [ramp({})],
+    transform: [xform({ 3: 50, 7: 20 })],
+    strobe_on: [strobe({ 5: 0, 3: 1 })],
+    scatterize_33: [scatter({ 1: 33 })],
+    chain_TXT7_L1: [shadow({ 2: 124.5, 4: 9, 5: 26 }), sweep({ 1: [960, 500], 4: 150, 5: 51, 6: 69 }), glow({ 2: 185, 3: 285, 4: 0.38 })],
+    chain_TXT12_L1: [sweep({ 1: [933, 270], 4: 36, 5: 57 }), sweep({ 1: [960, 600], 3: 1 }), glow({ 3: 247, 4: 0.29 }), shadow({ 2: 195.5, 5: 9 })],
+  };
+  const sink = new OffscreenCanvas(1, 1), sctx = sink.getContext("2d"); // canvas GPU: la lettura di 1 px forza solo la sincronizzazione
+  for (const [name, fxs] of Object.entries(cases)) {
+    // warm-up
+    for (let i = 0; i < 2; i++) { const r = applyEffects(fxs, L, ev, info); sctx.drawImage(r.canvas, 0, 0, 1, 1); sctx.getImageData(0, 0, 1, 1); }
+    const N = name.startsWith('scatter') ? 4 : 12;
+    const t0 = performance.now();
+    let r;
+    for (let i = 0; i < N; i++) {
+      r = applyEffects(fxs, L, ev, { ...info, time: i / 24, exprTime: i / 24 });
+      sctx.drawImage(r.canvas, 0, 0, 1, 1); sctx.getImageData(0, 0, 1, 1); // forza il completamento GPU
+    }
+    R.bench[name] = { ms_per_frame: +((performance.now() - t0) / N).toFixed(1), out: `${r.canvas.width}x${r.canvas.height}` };
+  }
+  R.bench.layer = '1800x700 px canvas (1.26 MP)';
+}
+
+// ------------------------------------------------------------------ galleria visiva
+function gallery() {
+  const g = document.getElementById('gallery');
+  const items = [
+    ['Drop Shadow (16, 60)', [shadow({ 4: 16, 5: 60 })]],
+    ['Drop Shadow (10, 0)', [shadow({ 4: 10, 5: 0 })]],
+    ['Gaussian Blur 9', [blur({ 1: 9 })]],
+    ['Glow r46 I0.5', [glow({ 3: 46, 4: 0.5 })]],
+    ['Glow r208 I2.24', [glow({ 3: 208, 4: 2.24 })]],
+    ['Light Sweep sharp', [sweep({ 1: [940, 540] })]],
+    ['Light Sweep linear edge 213', [sweep({ 1: [940, 540], 3: 1, 5: 57, 6: 213 })]],
+    ['Gradient Ramp', [ramp({ 1: [960, 450], 2: [1, 0.72, 0, 1], 3: [960, 630], 4: [1, 0, 0, 1] })]],
+    ['Transform scala 60% rot 20', [xform({ 3: 60, 7: 20 })]],
+    ['Strobe (sempre)', [strobe({ 5: 0, 3: 1 })]],
+    ['Scatterize 20', [scatter({ 1: 20 })]],
+  ];
+  for (const [name, fxs] of items) {
+    const L = textLayer(600, 200, 'LYRICS', name.startsWith('Glow r208') ? '#2e00ff' : '#e00');
+    L.density = 1; L.ox = 300; L.oy = 100;
+    const r = applyEffects(fxs, L, ev, { ...INFO, layerToComp: [1, 0, 0, 1, 960, 540] });
+    const c = document.createElement('canvas'); c.width = 640; c.height = 300;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(r.canvas, 320 - r.ox, 150 - r.oy);
+    const f = document.createElement('figure'); f.appendChild(c);
+    const cap = document.createElement('figcaption'); cap.textContent = name; f.appendChild(cap);
+    g.appendChild(f);
+  }
+}
+
+(async () => {
+  try {
+    if (ALL || Q.has('synth') || Q.has('gt')) synthTests();
+    log();
+    if (ALL || Q.has('gt')) { try { await gtTests(); } catch (e) { R.errors.push(String(e)); } }
+    if (ALL || Q.has('bench')) bench();
+    if (ALL || Q.has('gallery')) gallery();
+  } catch (e) { R.errors.push(String(e && e.stack || e)); }
+  log();
+  window.__RESULTS = R;
+  document.title = 'DONE';
+})();
+</script>
+</body>
+</html>

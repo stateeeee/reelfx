@@ -1,0 +1,76 @@
+// Istanze del motore per blocco (cache) e disegno dell'overlay sottotitoli.
+import { deps } from './deps.js';
+import { state, effPos, effAlign } from './state.js';
+
+const cache = new Map();   // blockId -> {key, inst, pl:Map}
+let slotCounts = null;
+const errors = new Set();
+const warmed = new Set();
+let warmCv = null;
+
+export function resetRenderCache() { cache.clear(); slotCounts = null; warmed.clear(); }
+function slotCount(tid) {
+  if (!slotCounts) slotCounts = new Map(deps.engine.getTemplates().map((t) => [t.id, t.slotCount]));
+  return slotCounts.get(tid) || 1;
+}
+export function getEntry(b) {
+  const key = b.templateId + '|' + b.text;
+  let e = cache.get(b.id);
+  if (!e || e.key !== key) {
+    const pieces = deps.layout.splitPieces(b.text, slotCount(b.templateId));
+    e = { key, inst: deps.engine.createInstance(b.templateId, pieces, { seed: b.seed }), pl: new Map() };
+    cache.set(b.id, e);
+  }
+  return e;
+}
+export function placementOf(b, fw, fh) {
+  const e = getEntry(b);
+  const pos = effPos(b), al = effAlign(b), k = `${fw}x${fh}|${pos}|${al}`;
+  let p = e.pl.get(k);
+  if (!p) { p = deps.engine.computePlacement(e.inst, fw, fh, pos, al); e.pl.set(k, p); }
+  return p;
+}
+export const activeBlocks = (t) => state.blocks.filter((b) => b.templateId && t >= b.start && t < b.end);
+
+function safe(b, fn) {
+  try { return fn(); } catch (err) {
+    if (!errors.has(b.id + err.message)) { errors.add(b.id + err.message); console.error('Errore motore sul blocco', b.text, err); }
+    cache.delete(b.id);
+    return null;
+  }
+}
+/** Disegna i sottotitoli attivi al tempo t (secondi video) su ctx di dimensione fw×fh. quality: 'preview' (schermo) | 'final' (export). */
+export function drawOverlay(ctx, fw, fh, t, quality = 'preview') {
+  for (const b of activeBlocks(t)) {
+    safe(b, () => {
+      const e = getEntry(b), pl = placementOf(b, fw, fh);
+      ctx.save();
+      deps.engine.drawInstance(ctx, e.inst, t - b.start, b.end - b.start, pl, { quality });
+      ctx.restore();
+    });
+  }
+}
+export function bboxOf(b, fw, fh) {
+  return safe(b, () => placementOf(b, fw, fh).bbox);
+}
+
+/** Pre-riscalda un blocco non ancora disegnato (istanza, placement, cache di glifi/effetti del motore) disegnandolo su un canvas
+ *  fuori schermo: evita il "singhiozzo" (100-500 ms) alla prima comparsa di un template durante il play.
+ *  Un solo blocco per chiamata; ritorna true se ne ha riscaldato uno. `horizon` = quanti secondi avanti guardare (Infinity = tutti). */
+export function warmOne(t, fw, fh, horizon = Infinity) {
+  for (const b of state.blocks) {
+    if (!b.templateId || b.end <= t || b.start > t + horizon) continue;
+    const key = [b.id, b.templateId, b.text, effPos(b), effAlign(b), fw, fh].join('|');
+    if (warmed.has(key)) continue;
+    warmed.add(key);
+    if (!warmCv || warmCv.width !== fw || warmCv.height !== fh) warmCv = new OffscreenCanvas(fw, fh);
+    safe(b, () => {
+      const e = getEntry(b), pl = placementOf(b, fw, fh), c = warmCv.getContext('2d'), D = b.end - b.start;
+      c.clearRect(0, 0, fw, fh); c.save();
+      deps.engine.drawInstance(c, e.inst, Math.min(0.4, D * 0.5), D, pl, { quality: 'preview' });
+      c.restore();
+    });
+    return true;
+  }
+  return false;
+}
