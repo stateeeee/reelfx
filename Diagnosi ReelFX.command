@@ -29,11 +29,10 @@ try:
     import pipeline
     print("  ✅ modello Whisper scaricato" if pipeline.whisper_cached()
           else "  ⚠️  modello Whisper non scaricato (~1.6 GB): serve internet al primo uso, oppure riesegui 'Installa ReelFX.command'")
+    print("  ✅ pesi Demucs (htdemucs) scaricati" if pipeline.demucs_cached()
+          else "  ⚠️  pesi Demucs non scaricati (~80 MB): serve internet al primo uso")
 except Exception as e:
     print("  ❌ server/pipeline.py non caricabile:", e)
-from pathlib import Path
-w = list((Path.home() / ".cache/torch/hub/checkpoints").glob("955717e8-*.th"))
-print("  ✅ pesi Demucs (htdemucs) scaricati" if w else "  ⚠️  pesi Demucs non scaricati (~80 MB): serve internet al primo uso")
 EOF
 
 echo; echo "3) Server"

@@ -101,15 +101,10 @@ def health():
             return importlib.util.find_spec(mod) is not None
         except Exception:
             return False
-    def demucs_weights():
-        try:
-            return any((Path.home() / ".cache" / "torch" / "hub" / "checkpoints").glob("955717e8-*.th"))
-        except Exception:
-            return False
     with JOBS_LOCK:
         running = sum(1 for j in JOBS.values() if j["status"] == "running")
     return {"ok": True, "demucs": has("demucs"), "whisper": has("mlx_whisper"),
-            "whisperModel": pipeline.whisper_cached(), "demucsModel": demucs_weights(),
+            "whisperModel": pipeline.whisper_cached(), "demucsModel": pipeline.demucs_cached(),
             "busy": QUEUE.qsize() + running,
             "ffmpeg": Path(common.FFMPEG).exists() or bool(shutil.which("ffmpeg"))}
 

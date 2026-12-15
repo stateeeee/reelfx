@@ -141,6 +141,17 @@ def whisper_cached() -> bool:
     return has("config.json") and (has("weights.safetensors") or has("weights.npz"))
 
 
+def demucs_cached() -> bool:
+    """True se i pesi htdemucs sono sul Mac: demucs 4.1 li scarica da Hugging Face (adefossez/HTDemucs),
+    le versioni precedenti in ~/.cache/torch/hub/checkpoints."""
+    home = Path.home()
+    hf = home / ".cache" / "huggingface" / "hub" / "models--adefossez--HTDemucs" / "snapshots"
+    try:
+        return any(hf.glob("*/955717e8*")) or any((home / ".cache" / "torch" / "hub" / "checkpoints").glob("955717e8-*.th"))
+    except OSError:
+        return False
+
+
 def whisper(audio: Path, language: str, out_json: Path, on_pct: Callable[[float], None]) -> dict:
     """Trascrive in un sottoprocesso. Con il modello già scaricato gira offline (niente attese o errori di rete);
     se offline fallisce (modello incompleto) riprova scaricandolo."""
