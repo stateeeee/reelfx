@@ -1,0 +1,75 @@
+#!/bin/bash
+# ReelFX.app — avvia il motore AI locale (server: Demucs + Whisper + export) e apre ReelFX nella sua finestra.
+# Tutto gira sul Mac: internet serve solo alla prima installazione (download dei modelli).
+# Chiudi ReelFX con ⌘Q: anche il motore si ferma.
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+APP="$(cd "$(dirname "$0")/../.." && pwd)"
+SUPPORT="$HOME/Library/Application Support/ReelFX"
+mkdir -p "$SUPPORT"
+
+# Cartella di ReelFX: quella che contiene l'app; se l'app è stata spostata, l'ultima usata.
+ROOT="$(dirname "$APP")"
+if [ -f "$ROOT/server/app.py" ]; then echo "$ROOT" > "$SUPPORT/cartella.txt"
+elif [ -f "$SUPPORT/cartella.txt" ]; then ROOT="$(cat "$SUPPORT/cartella.txt")"; fi
+
+URL="http://127.0.0.1:8765"
+PY="${REELFX_PY:-$ROOT/.venv/bin/python}"
+CHROME="${REELFX_CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
+[ -x "$CHROME" ] || CHROME="$HOME/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+
+dialog() {   # dialog "testo" "Pulsante1" ["Pulsante2"]  → stampa il pulsante scelto
+  local btns="\"$2\""; [ -n "$3" ] && btns="\"$3\", \"$2\""
+  osascript -e "button returned of (display dialog \"$1\" buttons {$btns} default button \"$2\" with title \"ReelFX\" with icon caution)" 2>/dev/null
+}
+
+if [ ! -f "$ROOT/server/app.py" ]; then
+  dialog "Non trovo la cartella di ReelFX. Tieni ReelFX.app dentro la cartella reelfx (puoi trascinarla nel Dock)." "OK"; exit 1
+fi
+cd "$ROOT" || exit 1
+mkdir -p .work
+
+# Prima installazione (l'unico momento in cui serve internet)
+if [ ! -x "$PY" ]; then
+  if [ "$(dialog "ReelFX non è ancora installato. L'installazione scarica una volta sola Python, Demucs e Whisper (~2 GB, serve internet). Dopo funziona anche offline." "Installa" "Annulla")" = "Installa" ]; then
+    chmod +x "Installa ReelFX.command" 2>/dev/null; open -a Terminal "$ROOT/Installa ReelFX.command"
+  fi
+  exit 0
+fi
+
+health() { curl -fs --max-time 2 "$URL/api/health" 2>/dev/null | grep -q '"ok":true'; }
+
+STARTED=""
+if ! health; then
+  if lsof -iTCP:8765 -sTCP:LISTEN >/dev/null 2>&1; then
+    dialog "La porta 8765 è occupata da un altro programma: chiudilo e riapri ReelFX." "OK"; exit 1
+  fi
+  "$PY" server/app.py >> .work/server.log 2>&1 &
+  STARTED=$!
+  for _ in $(seq 1 120); do health && break; kill -0 "$STARTED" 2>/dev/null || break; sleep 0.25; done
+  if ! health; then
+    kill "$STARTED" 2>/dev/null
+    TAIL="$(tail -n 3 .work/server.log | tr -d '"\\' | tr '\n' ' ' | cut -c1-300)"
+    dialog "Il motore AI non è partito. Apri 'Diagnosi ReelFX.command' per capire il motivo. Ultime righe: $TAIL" "OK"
+    exit 1
+  fi
+fi
+stop_server() { [ -n "$STARTED" ] && kill "$STARTED" 2>/dev/null; }
+trap stop_server EXIT INT TERM HUP
+
+# Modelli presenti? Senza, Ai Analysis li scaricherebbe al primo uso (serve internet).
+if ! "$PY" -c 'import sys; sys.path.insert(0, "server"); import pipeline; sys.exit(0 if pipeline.whisper_cached() else 1)' 2>/dev/null; then
+  dialog "Il modello Whisper non è ancora scaricato: Ai Analysis lo scaricherà al primo uso (~1.6 GB, serve internet). Per averlo subito riesegui 'Installa ReelFX.command'." "OK" >/dev/null
+fi
+
+if [ -x "$CHROME" ]; then
+  # Finestra dedicata (senza barre del browser), profilo separato in cui restano salvati i progetti.
+  # Le opzioni "background" evitano che l'export rallenti quando la finestra è coperta.
+  "$CHROME" --app="$URL" --user-data-dir="$SUPPORT/finestra" --no-first-run --no-default-browser-check \
+    --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding \
+    --autoplay-policy=no-user-gesture-required >/dev/null 2>&1
+  # Chrome è terminato (⌘Q): se il motore l'abbiamo avviato noi, il trap lo ferma.
+else
+  open "$URL"
+  # Senza Chrome non si sa quando chiudi la pagina: il motore resta attivo finché non ti disconnetti.
+  [ -n "$STARTED" ] && wait "$STARTED"
+fi

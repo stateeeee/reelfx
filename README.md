@@ -16,7 +16,8 @@ I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenz
 `.venv` non è nel repo (1 GB, file > 100 MB non accettati da GitHub). `Installa ReelFX.command` lo ricrea con le versioni esatte di `requirements-lock.txt` (Python 3.12, Homebrew) e scarica i modelli (Whisper large-v3-turbo ~1.6 GB in `~/.cache/huggingface`, htdemucs).
 
 ## Uso
-1. Doppio clic su **Avvia ReelFX.command**: si apre `http://127.0.0.1:8765`. Chiudi la finestra del terminale per fermare il server.
+1. Doppio clic su **ReelFX.app** (trascinala nel Dock per averla sempre a portata di mano): avvia da sola il motore AI (Demucs + Whisper) e apre ReelFX nella sua finestra. Per chiudere: ⌘Q (si ferma anche il motore). **Funziona senza internet**: Demucs e Whisper girano sul Mac, internet serve solo all'installazione per scaricarli.
+   In alternativa: **Avvia ReelFX.command** (apre `http://127.0.0.1:8765` nel browser; chiudi la finestra del terminale per fermare il server).
 2. Premi **Crea Reel**. Nella pagina di configurazione (scorri verso il basso) scegli 16:9 o 9:16, trascina o scegli il video, controlla che il "Motore AI locale" sia tutto verde, scrivi il testo (o scegli Auto) e premi **Start**: si apre l'editor.
    Puoi sempre tornare indietro (pulsante "Configurazione" o Indietro del browser), alla Home, rimuovere il video, eliminare i sottotitoli e annullare (⌘Z).
 3. **Auto**: separa la voce, trascrive e crea subito i sottotitoli (30 s di audio = ~2 min su CPU). Oppure scrivi tu il testo (le virgole separano i blocchi) e premi **Start**: i blocchi vengono allineati all'audio (parole sbagliate tollerate); se il testo non assomiglia a ciò che Whisper sente, i blocchi vengono distribuiti in modo uniforme.

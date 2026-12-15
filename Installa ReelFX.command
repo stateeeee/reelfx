@@ -15,5 +15,16 @@ fi
 command -v ffmpeg >/dev/null || echo "ATTENZIONE: ffmpeg non trovato (brew install ffmpeg)."
 mkdir -p .work "$HOME/Movies/ReelFX"
 (cd server && ../.venv/bin/python prefetch.py)
-echo; echo "Installazione completata. Usa 'Avvia ReelFX.command'."
+# l'app: eseguibile e senza blocco "scaricato da internet" di macOS
+chmod +x ReelFX.app/Contents/MacOS/ReelFX ./*.command 2>/dev/null || true
+xattr -dr com.apple.quarantine ReelFX.app ./*.command 2>/dev/null || true
+# verifica che tutto sia pronto per funzionare SENZA internet
+if .venv/bin/python -c 'import sys; sys.path.insert(0, "server"); import pipeline; sys.exit(0 if pipeline.whisper_cached() else 1)' \
+   && ls "$HOME"/.cache/torch/hub/checkpoints/955717e8-*.th >/dev/null 2>&1; then
+  echo; echo "✅ Installazione completata: Demucs e Whisper sono sul Mac, da ora ReelFX funziona anche senza internet."
+else
+  echo; echo "⚠️  Installazione finita ma i modelli non risultano scaricati: controlla la connessione e rilancia questo file."
+fi
+echo "Apri ReelFX con doppio clic su ReelFX.app (trascinala nel Dock per averla sempre a portata di mano)."
+open ReelFX.app 2>/dev/null || true
 read -r -p "Premi Invio per chiudere..." _

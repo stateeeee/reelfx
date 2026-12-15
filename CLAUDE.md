@@ -13,7 +13,8 @@ Repo: https://github.com/stateeeee/reelfx (pubblico, branch `main`).
 Schermata iniziale 16:9 / 9:16 → canvas a sinistra a tutta altezza, pannello comandi a destra, splitter tra i due. Clic sul canvas = Finder per caricare il video. Pannello dall'alto: Source, textarea (virgole = blocchi), **Auto** (separa voce, trascrive, piazza sottotitoli), griglia dei 22 template, posizione Alto/Centro/Basso, allineamento Sinistra/Centro/Destra, **Start** (genera tutto con template casuali), **Change** (seleziona sottotitolo sul canvas → template → Change). Testo modificabile con doppio clic sul canvas.
 
 ## Comandi
-- Avvio: `.venv/bin/python server/app.py` → http://127.0.0.1:8765 (oppure "Avvia ReelFX.command"). Non usare `uvicorn server.app:app`.
+- Avvio per l'utente: **ReelFX.app** (bundle con script bash in `Contents/MacOS/ReelFX`, `LSUIElement`): avvia il server se spento, apre Chrome `--app` con profilo `~/Library/Application Support/ReelFX/finestra` e flag anti-throttling, a ⌘Q ferma il server che ha avviato; log in `.work/server.log`. Offline dopo l'installazione (nessuna risorsa web esterna). Test fuori dal Mac: variabili `REELFX_PY`, `REELFX_CHROME`.
+- Avvio da terminale: `.venv/bin/python server/app.py` → http://127.0.0.1:8765 (oppure "Avvia ReelFX.command"). Non usare `uvicorn server.app:app`.
 - Installazione da zero: "Installa ReelFX.command" (Python 3.12 Homebrew, `requirements-lock.txt`, modelli). ffmpeg da Homebrew.
 - Test layout: `node --test "web/js/layout/test/*.test.mjs"` (20/20).
 - Fedeltà vs After Effects: `.venv/bin/python tools/harness/compare.py --tpl all --render` (~1:20, serve `tools/gt/`, vedi sotto). IoU medio attuale **0.931** (peggiori: txt5 0.78, txt10 0.81, txt9 0.87, txt20 0.89). Non deve scendere.
