@@ -1,10 +1,9 @@
 // Pannello destro (SPEC §2.4).
 import { deps } from './deps.js';
-import { state, on, emit, selectedBlock, notify, fmtTime } from './state.js';
+import { state, on, emit, selectedBlock, notify } from './state.js';
 import * as A from './actions.js';
-import { runStart, runAuto, UserError } from './generate.js';
+import { runStart, UserError } from './generate.js';
 import { runExport } from './export.js';
-import { openPicker, unloadVideo } from './stage.js';
 import { retryServer } from './upload.js';
 
 const $ = (s) => document.querySelector(s);
@@ -12,18 +11,9 @@ let gridBuilt = false, exportUrl = null;
 
 const errMsg = (e) => (e instanceof UserError ? e.message : 'Errore: ' + (e && e.message ? e.message : e));
 
-export function initPanel(onAspectToggle) {
-  $('#btnSource').addEventListener('click', openPicker);
-  $('#btnAspect').addEventListener('click', onAspectToggle);
-  $('#btnRemoveVideo').addEventListener('click', () => unloadVideo());
+export function initPanel() {
   $('#btnClearBlocks').addEventListener('click', () => A.clearBlocks());
-  $('#btnUndo').addEventListener('click', () => A.undo());
-  $('#txt').addEventListener('input', (e) => A.setText(e.target.value));
-  $('#lang').addEventListener('change', (e) => A.setLanguage(e.target.value));
   $('#btnRetry').addEventListener('click', () => retryServer());
-  $('#btnAuto').addEventListener('click', async () => {
-    try { await runAuto(); } catch (e) { notify(errMsg(e), e instanceof UserError ? 'warn' : 'error'); }
-  });
   $('#btnStart').addEventListener('click', async () => {
     try { await runStart(); } catch (e) { notify(errMsg(e), e instanceof UserError ? 'warn' : 'error'); }
   });
@@ -47,10 +37,8 @@ export function initPanel(onAspectToggle) {
   $('#bDelete').addEventListener('click', () => { const b = selectedBlock(); if (b) A.deleteBlock(b.id); });
 
   on((k) => {
-    if (k === 'text') $('#txt').value = state.text;
     if (['blocks', 'selection', 'settings', 'video', 'server', 'busy', 'msg', 'text', 'aspect', 'history'].includes(k)) refresh();
   });
-  $('#lang').value = state.language;
 }
 
 export function buildGrid() {
@@ -60,8 +48,12 @@ export function buildGrid() {
     c.type = 'button'; c.className = 'card'; c.dataset.id = t.id; c.title = `${t.name} (${t.slotCount} ${t.slotCount === 1 ? 'riga' : 'righe/pezzi'})`;
     c.innerHTML = '<img loading="lazy" alt=""><b></b><em>in uso</em>';
     c.querySelector('img').src = t.preview;
-    c.querySelector('b').textContent = t.name;
-    c.addEventListener('click', () => A.setSelectedTemplate(state.selectedTemplate === t.id ? null : t.id));
+    c.querySelector('b').textContent = t.name.replace(/^\s*txt\s*/i, '');
+    c.addEventListener('click', () => {
+      // con un sottotitolo selezionato il template si applica subito; senza selezione resta il template scelto per Change
+      if (selectedBlock() && !state.busy && !state.exporting) { A.setSelectedTemplate(t.id); A.changeTemplate(); }
+      else A.setSelectedTemplate(state.selectedTemplate === t.id ? null : t.id);
+    });
     grid.appendChild(c);
   }
   gridBuilt = true; refresh();
@@ -82,26 +74,17 @@ async function doExport() {
 
 function refresh() {
   const b = selectedBlock(), busy = !!state.busy;
-  $('#srcName').textContent = state.video ? `${state.video.name} (${fmtTime(state.video.duration)})` : 'nessun video';
-  $('#btnAspect').textContent = `Canvas ${state.aspect || ''} · cambia`;
-  $('#btnRemoveVideo').disabled = !state.video || busy || state.exporting;
   $('#btnClearBlocks').disabled = !state.blocks.length || busy || state.exporting;
   $('#blocksCount').textContent = state.blocks.length ? `(${state.blocks.length})` : '';
-  $('#btnUndo').disabled = !A.canUndo() || busy || state.exporting;
-  if (document.activeElement !== $('#lang')) $('#lang').value = state.language;
-  if (document.activeElement !== $('#txt')) $('#txt').value = state.text;
   // upload / server
   const ban = $('#serverBanner');
-  const up = { uploading: 'Carico il video sul server…', ok: 'Video caricato sul server.', error: 'Upload fallito.', noserver: 'Server non raggiungibile.', none: '' }[state.uploadState];
-  $('#uploadStatus').textContent = state.video ? up : '';
   ban.hidden = state.serverOk !== false;
   // msg
   const m = $('#msgBar'); m.hidden = !state.msg; m.textContent = state.msg ? state.msg.text : ''; m.className = 'msg ' + (state.msg ? state.msg.kind : '');
   // busy
   const bs = $('#autoStatus');
   bs.hidden = !busy; if (busy) { $('#autoLabel').textContent = state.busy.label; const p = $('#autoProg'); if (state.busy.progress == null) p.removeAttribute('value'); else p.value = state.busy.progress; }
-  $('#btnAuto').disabled = busy || !state.video; $('#btnStart').disabled = busy || !state.video;
-  $('#btnAuto').title = state.serverOk === false ? 'Server non raggiungibile' : 'Separa la voce, trascrive e crea i sottotitoli';
+  $('#btnStart').disabled = busy || !state.video;
   // griglia
   if (gridBuilt) for (const c of document.querySelectorAll('#grid .card')) {
     c.classList.toggle('sel', c.dataset.id === state.selectedTemplate);

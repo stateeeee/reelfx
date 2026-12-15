@@ -46,7 +46,7 @@ function ensureUI(aspect) {
     tl.initTimeline();
     stage.setPlayheadCallback(tl.updatePlayhead);
     split.initSplitter();
-    panel.initPanel(() => { go('config').then(() => $('#sec-canvas').scrollIntoView({ behavior: 'smooth' })); });
+    panel.initPanel();
     panel.buildGrid();
     cfg.initConfig({ setAspect, go, view: () => current });
     initDragDrop(stage, cfg, au);

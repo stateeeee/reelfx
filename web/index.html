@@ -23,8 +23,9 @@
 <!-- ============ VISTA 2: CONFIGURAZIONE (scorre dal basso verso l'alto) ============ -->
 <div id="config" class="view" hidden>
   <header class="app-header">
-    <div class="header-inner">
-      <div class="brand-group"><span class="brand-title">Syntech Reel</span></div>
+    <div class="header-inner header-3">
+      <div class="brand-group"><button type="button" class="btn-glass btn-back" data-go="start" title="Indietro" style="padding: 7px 14px; font-size: 12.5px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>Back</button></div>
+      <span class="brand-title">Syntech Reel</span>
       <div class="brand-group">
         <button type="button" class="btn-glass" id="cfgToEditor" style="padding: 7px 14px; font-size: 12.5px;" hidden>Editor ›</button>
         <button type="button" class="btn-glass" data-go="start" style="padding: 7px 14px; font-size: 12.5px;">Home</button>
@@ -167,14 +168,12 @@
 <!-- ============ VISTA 3: EDITOR ============ -->
 <div id="app" class="view" hidden>
   <header class="app-header">
-    <div class="header-inner">
+    <div class="header-inner header-3">
       <div class="brand-group">
-        <button type="button" class="btn-glass sm" data-go="config"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>Configurazione</button>
-        <span class="brand-title">Syntech Reel Studio</span>
+        <button type="button" class="btn-glass sm btn-back" data-go="config" title="Indietro alla configurazione"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>Back</button>
       </div>
+      <span class="brand-title">Syntech Reel Studio</span>
       <div class="brand-group">
-        <button type="button" class="btn-glass sm" id="btnUndo" title="Annulla l'ultima modifica ai sottotitoli (⌘Z / Ctrl+Z)" disabled><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path></svg>Annulla</button>
-        <button type="button" class="glass-badge as-btn" id="btnAspect" title="Cambia formato">Formato</button>
         <button type="button" class="btn-glass sm" data-go="start">Home</button>
       </div>
     </div>
@@ -186,7 +185,7 @@
         <div id="canvasArea">
           <div id="canvasBox">
             <canvas id="stage"></canvas>
-            <div id="emptyHint"><span class="dropzone-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"></rect><polygon points="10 9 15 12 10 15 10 9" fill="currentColor" stroke="none"></polygon></svg></span><b>Clicca o trascina qui un video</b><span>oppure usa "Carica video" nel pannello</span></div>
+            <div id="emptyHint"><span class="dropzone-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"></rect><polygon points="10 9 15 12 10 15 10 9" fill="currentColor" stroke="none"></polygon></svg></span><b>Clicca o trascina qui un video</b><span>oppure caricalo nella configurazione</span></div>
             <input id="inlineEdit" type="text" hidden spellcheck="false" autocomplete="off">
           </div>
         </div>
@@ -216,33 +215,13 @@
       </div>
 
       <section>
-        <h3>Source</h3>
-        <div class="row"><button id="btnSource" type="button" class="btn-glass sm">Carica video…</button><span id="srcName" class="grow ell">nessun video</span><button id="btnRemoveVideo" type="button" class="btn-glass sm danger" title="Rimuovi il video dal progetto">Rimuovi</button></div>
-        <div class="row small"><span id="uploadStatus" class="muted"></span></div>
-      </section>
-
-      <section>
-        <h3>Testo</h3>
-        <textarea id="txt" rows="4" placeholder="sto contando i soldi, non mi fermo più, ..."></textarea>
-        <div class="muted small">Le virgole separano i blocchi (un blocco = un sottotitolo).</div>
-        <div class="row">
-          <button id="btnAuto" type="button" class="btn-glass sm" disabled>Auto</button>
-          <select id="lang" class="select-glass small-sel" title="Lingua del parlato">
-            <option value="it">Italiano</option><option value="auto">Auto</option><option value="en">English</option>
-          </select>
-          <span class="muted small grow">Separa la voce, trascrive e crea i sottotitoli.</span>
-        </div>
-        <div id="autoStatus" hidden><span id="autoLabel"></span><progress id="autoProg" max="1"></progress></div>
-      </section>
-
-      <section>
         <h3>Template</h3>
         <div id="grid"></div>
       </section>
 
       <section>
         <h3>Posizione</h3>
-        <div class="seg" id="segPos"><button type="button" data-v="top">Alto</button><button type="button" data-v="center">Centro</button><button type="button" data-v="bottom">Basso</button></div>
+        <div class="seg" id="segPos"><button type="button" data-v="bottom">Basso</button><button type="button" data-v="center">Centro</button><button type="button" data-v="top">Alto</button></div>
         <h3>Allineamento</h3>
         <div class="seg" id="segAlign"><button type="button" data-v="left">Sinistra</button><button type="button" data-v="center">Centro</button><button type="button" data-v="right">Destra</button></div>
         <div id="scopeHint" class="muted small"></div>
@@ -269,6 +248,7 @@
           <button id="btnChange" type="button" class="btn-glass" disabled>Change</button>
           <button id="btnExport" type="button" class="btn-glass" disabled>Esporta MP4</button>
         </div>
+        <div id="autoStatus" hidden><span id="autoLabel"></span><progress id="autoProg" max="1"></progress></div>
         <progress id="expProg" max="1" hidden></progress>
         <div id="expStatus" class="small"></div>
         <a id="expLink" hidden>Scarica</a>

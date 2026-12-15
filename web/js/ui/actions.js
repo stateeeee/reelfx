@@ -68,7 +68,7 @@ export function deleteBlock(id) {
 export function clearBlocks() {
   if (!state.blocks.length) return;
   setBlocks([]);
-  notify('Sottotitoli eliminati (⌘Z / Annulla per recuperarli).', 'ok');
+  notify('Sottotitoli eliminati (⌘Z / Ctrl+Z per recuperarli).', 'ok');
 }
 export function changeTemplate() {
   const b = getBlock(state.selectedId);
