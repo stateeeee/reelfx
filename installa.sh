@@ -52,6 +52,15 @@ say "Scarico i modelli AI se mancano…"
 (cd server && ../.venv/bin/python prefetch.py)
 mkdir -p .work "$HOME/Movies/ReelFX"
 
-say "✅ ReelFX installato in $DEST — da ora funziona anche senza internet."
-echo "Si apre ReelFX.app: trascinala nel Dock per averla sempre a portata di mano."
-open "$DEST/ReelFX.app" 2>/dev/null || true
+# 6) ReelFX tra le Applicazioni (la copia lancia l'app di $DEST, che gli aggiornamenti tengono aggiornata)
+SUPPORT="$HOME/Library/Application Support/ReelFX"; mkdir -p "$SUPPORT"; echo "$DEST" > "$SUPPORT/cartella.txt"
+APPS="${REELFX_APPS:-/Applications}"
+[ -w "$APPS" ] || { APPS="$HOME/Applications"; mkdir -p "$APPS"; }
+rm -rf "$APPS/ReelFX.app"
+cp -R "$DEST/ReelFX.app" "$APPS/ReelFX.app"
+xattr -dr com.apple.quarantine "$APPS/ReelFX.app" 2>/dev/null || true
+touch "$APPS/ReelFX.app"   # il Finder aggiorna l'icona
+
+say "✅ ReelFX installato — da ora funziona anche senza internet."
+echo "La trovi tra le Applicazioni ($APPS/ReelFX.app): trascinala nel Dock per averla sempre a portata di mano."
+[ -n "${REELFX_NO_OPEN:-}" ] || open "$APPS/ReelFX.app" 2>/dev/null || true

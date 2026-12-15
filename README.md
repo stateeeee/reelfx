@@ -10,8 +10,8 @@ App locale per creare reel con sottotitoli animati (template TXTFX). Tutto gira 
    ```
    curl -fsSL https://raw.githubusercontent.com/stateeeee/reelfx/main/installa.sh | bash
    ```
-   Installa Python 3.12 e ffmpeg se mancano, scarica ReelFX in `~/ReelFX`, le librerie e i modelli (Demucs, Whisper ~1.6 GB; serve internet solo ora) e apre **ReelFX.app**. Rilanciato più tardi, **aggiorna** ReelFX tenendo modelli e progetti.
-3. Trascina ReelFX.app (in `~/ReelFX`) nel Dock. Da ora funziona anche offline.
+   Installa Python 3.12 e ffmpeg se mancano, scarica ReelFX in `~/ReelFX`, le librerie e i modelli (Demucs, Whisper ~1.6 GB; serve internet solo ora) mette **ReelFX** tra le **Applicazioni** e la apre. Rilanciato più tardi, **aggiorna** ReelFX tenendo modelli e progetti.
+3. Apri ReelFX dalle Applicazioni (o trascinala nel Dock). Da ora funziona anche offline.
 
 Perché il Terminale e non lo ZIP dal browser: macOS blocca le app scaricate dal browser e non firmate (bisognerebbe passare da Impostazioni › Privacy e sicurezza › Apri comunque); scaricate con `curl` non vengono bloccate.
 

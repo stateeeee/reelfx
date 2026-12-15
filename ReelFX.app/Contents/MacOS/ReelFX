@@ -10,7 +10,12 @@ mkdir -p "$SUPPORT"
 # Cartella di ReelFX: quella che contiene l'app; se l'app è stata spostata, l'ultima usata.
 ROOT="$(dirname "$APP")"
 if [ -f "$ROOT/server/app.py" ]; then echo "$ROOT" > "$SUPPORT/cartella.txt"
-elif [ -f "$SUPPORT/cartella.txt" ]; then ROOT="$(cat "$SUPPORT/cartella.txt")"; fi
+elif [ -f "$SUPPORT/cartella.txt" ]; then
+  ROOT="$(cat "$SUPPORT/cartella.txt")"
+  # copia in Applicazioni: passa la mano all'app della cartella di ReelFX (sempre aggiornata dall'installer)
+  MAIN="$ROOT/ReelFX.app/Contents/MacOS/ReelFX"
+  if [ -x "$MAIN" ] && [ "$MAIN" != "$APP/Contents/MacOS/ReelFX" ]; then exec "$MAIN"; fi
+fi
 
 URL="http://127.0.0.1:8765"
 PY="${REELFX_PY:-$ROOT/.venv/bin/python}"
