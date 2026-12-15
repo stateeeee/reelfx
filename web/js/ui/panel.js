@@ -4,7 +4,7 @@ import { state, on, emit, selectedBlock, notify, fmtTime } from './state.js';
 import * as A from './actions.js';
 import { runStart, runAuto, UserError } from './generate.js';
 import { runExport } from './export.js';
-import { openPicker } from './stage.js';
+import { openPicker, unloadVideo } from './stage.js';
 import { retryServer } from './upload.js';
 
 const $ = (s) => document.querySelector(s);
@@ -15,6 +15,9 @@ const errMsg = (e) => (e instanceof UserError ? e.message : 'Errore: ' + (e && e
 export function initPanel(onAspectToggle) {
   $('#btnSource').addEventListener('click', openPicker);
   $('#btnAspect').addEventListener('click', onAspectToggle);
+  $('#btnRemoveVideo').addEventListener('click', () => unloadVideo());
+  $('#btnClearBlocks').addEventListener('click', () => A.clearBlocks());
+  $('#btnUndo').addEventListener('click', () => A.undo());
   $('#txt').addEventListener('input', (e) => A.setText(e.target.value));
   $('#lang').addEventListener('change', (e) => A.setLanguage(e.target.value));
   $('#btnRetry').addEventListener('click', () => retryServer());
@@ -45,7 +48,7 @@ export function initPanel(onAspectToggle) {
 
   on((k) => {
     if (k === 'text') $('#txt').value = state.text;
-    if (['blocks', 'selection', 'settings', 'video', 'server', 'busy', 'msg', 'text', 'aspect'].includes(k)) refresh();
+    if (['blocks', 'selection', 'settings', 'video', 'server', 'busy', 'msg', 'text', 'aspect', 'history'].includes(k)) refresh();
   });
   $('#lang').value = state.language;
 }
@@ -80,7 +83,12 @@ async function doExport() {
 function refresh() {
   const b = selectedBlock(), busy = !!state.busy;
   $('#srcName').textContent = state.video ? `${state.video.name} (${fmtTime(state.video.duration)})` : 'nessun video';
-  $('#btnAspect').textContent = `Formato ${state.aspect || ''} (cambia)`;
+  $('#btnAspect').textContent = `Canvas ${state.aspect || ''} · cambia`;
+  $('#btnRemoveVideo').disabled = !state.video || busy || exporting;
+  $('#btnClearBlocks').disabled = !state.blocks.length || busy || exporting;
+  $('#blocksCount').textContent = state.blocks.length ? `(${state.blocks.length})` : '';
+  $('#btnUndo').disabled = !A.canUndo() || busy || exporting;
+  if (document.activeElement !== $('#lang')) $('#lang').value = state.language;
   if (document.activeElement !== $('#txt')) $('#txt').value = state.text;
   // upload / server
   const ban = $('#serverBanner');

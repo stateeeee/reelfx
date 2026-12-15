@@ -3,109 +3,250 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ReelFX</title>
+<title>ReelFX · Syntech Reel</title>
+<meta name="claude:search" content="Editor di reel con sottotitoli animati in stile liquid glass scuro. Si sceglie il formato 16:9 o 9:16, si carica un video, si scrive il testo diviso da virgole e si generano sottotitoli animati con 22 template, modificabili su canvas e timeline.">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<div id="start">
-  <h1>ReelFX</h1>
-  <p>Sottotitoli animati per i tuoi reel. Scegli il formato del video:</p>
-  <div class="fmt">
-    <button type="button" data-aspect="16:9"><span class="shape r169"></span><b>16:9</b><small>1920 × 1080 · orizzontale</small></button>
-    <button type="button" data-aspect="9:16"><span class="shape r916"></span><b>9:16</b><small>1080 × 1920 · verticale</small></button>
-  </div>
+<div class="ambient-bg" aria-hidden="true"><div class="ambient-orb orb-1"></div><div class="ambient-orb orb-2"></div><div class="ambient-orb orb-3"></div></div>
+
+<!-- ============ VISTA 1: HOME ============ -->
+<section id="start" class="view" aria-label="Schermata iniziale">
+  <div class="landing-aura" aria-hidden="true"></div>
+  <div class="landing-eyebrow">SYNTECH REEL</div>
+  <button type="button" id="btnCrea" class="btn-crea-reel">Crea Reel</button>
   <div id="bootMsg"></div>
+</section>
+
+<!-- ============ VISTA 2: CONFIGURAZIONE (scorre dal basso verso l'alto) ============ -->
+<div id="config" class="view" hidden>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-group"><span class="brand-title">Syntech Reel</span><span class="glass-badge">ReelFX</span></div>
+      <div class="brand-group">
+        <button type="button" class="btn-glass sm" id="cfgToEditor" hidden>Editor ›</button>
+        <button type="button" class="btn-glass sm" data-go="start">Home</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="config-container">
+    <!-- 1. FORMATO -->
+    <section class="glass-card config-section rise">
+      <div class="section-head"><h2 class="section-title">Seleziona Canvas</h2><span class="glass-badge" id="cfgAspectBadge">9:16</span></div>
+      <div class="canvas-grid" id="cfgAspect">
+        <button type="button" class="canvas-card" data-aspect="16:9">
+          <span class="canvas-icon-wrap"><span class="shape r169"></span></span>
+          <span class="canvas-name">16:9</span><span class="canvas-sub">1920 × 1080 · orizzontale</span>
+        </button>
+        <button type="button" class="canvas-card" data-aspect="9:16">
+          <span class="canvas-icon-wrap"><span class="shape r916"></span></span>
+          <span class="canvas-name">9:16</span><span class="canvas-sub">1080 × 1920 · Reel / Shorts</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 2. VIDEO + MOTORE -->
+    <div class="media-upload-row">
+      <section class="glass-card config-section rise">
+        <div class="section-head"><h2 class="section-title">Carica Video</h2><span class="glass-badge" id="cfgVideoBadge">In attesa</span></div>
+        <div id="cfgDrop" class="dropzone" role="button" tabindex="0">
+          <div class="dropzone-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"></rect><polygon points="10 9 15 12 10 15 10 9" fill="currentColor" stroke="none"></polygon></svg></div>
+          <div class="dropzone-title">Trascina o clicca per caricare il video</div>
+          <div class="dropzone-sub">MP4, MOV, M4V, WEBM, MKV — l'audio del video viene usato per Auto e per l'allineamento</div>
+        </div>
+        <div id="cfgLoaded" class="media-loaded-box" hidden>
+          <div class="media-row">
+            <div class="video-thumb"><video id="cfgThumb" muted playsinline preload="metadata"></video></div>
+            <div class="media-meta-col">
+              <div class="media-filename" id="cfgVideoName">video.mp4</div>
+              <div class="media-badges"><span class="glass-badge" id="cfgVideoDur">0:00</span><span class="glass-badge" id="cfgVideoRes">—</span><span class="glass-badge" id="cfgUpload"></span></div>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn-glass sm" id="cfgChange">Cambia</button>
+              <button type="button" class="btn-glass sm danger" id="cfgRemove">Rimuovi</button>
+            </div>
+          </div>
+        </div>
+        <div class="helper-row"><span>Il video deve essere già montato: durata e contenuti restano quelli.</span></div>
+      </section>
+
+      <section class="glass-card config-section rise">
+        <div class="section-head"><h2 class="section-title">Motore AI locale</h2><span class="glass-badge" id="cfgServerBadge">Verifica…</span></div>
+        <div class="engine-list">
+          <div class="engine-row"><span>Server ReelFX <small>127.0.0.1:8765</small></span><span class="glass-badge" data-eng="server">—</span></div>
+          <div class="engine-row"><span>ffmpeg <small>audio + export MP4</small></span><span class="glass-badge" data-eng="ffmpeg">—</span></div>
+          <div class="engine-row"><span>Demucs <small>separazione voce</small></span><span class="glass-badge" data-eng="demucs">—</span></div>
+          <div class="engine-row"><span>Whisper <small>trascrizione parola per parola</small></span><span class="glass-badge" data-eng="whisper">—</span></div>
+        </div>
+        <div class="helper-row"><span id="cfgServerHint">Serve per Auto, allineamento del testo all'audio ed export.</span><button type="button" class="btn-glass sm" id="cfgRetry">Riprova</button></div>
+      </section>
+    </div>
+
+    <!-- 3. SOTTOTITOLI -->
+    <section class="glass-card config-section rise">
+      <div class="section-head"><h2 class="section-title">Sottotitoli</h2><span class="glass-badge" id="cfgSubsBadge">Manuale</span></div>
+      <div class="segmented-control" id="cfgMode">
+        <button type="button" class="segment-btn active" data-mode="manual">Manuale (testo tuo)</button>
+        <button type="button" class="segment-btn" data-mode="auto">Auto (Demucs + Whisper)</button>
+      </div>
+      <div id="cfgManual" class="stack">
+        <div class="info-glass-box"><strong>Testo esatto:</strong> scrivi o incolla il testo. Le <strong>virgole</strong> separano i blocchi (un blocco = un sottotitolo). Con il server attivo i blocchi vengono allineati all'audio; altrimenti distribuiti in modo uniforme.</div>
+        <div class="helper-row">
+          <button type="button" class="btn-glass sm" id="cfgImport"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>Importa .TXT / .MD</button>
+          <button type="button" class="btn-glass sm danger" id="cfgClearText">Svuota testo</button>
+        </div>
+        <textarea id="cfgTxt" class="lyrics-textarea" spellcheck="false" placeholder="sto contando i soldi, non mi fermo più, ..."></textarea>
+        <div class="helper-row"><span>Blocchi rilevati dalle virgole:</span><strong id="cfgCount">0 blocchi</strong></div>
+        <div class="phrases-chips" id="cfgChips"></div>
+      </div>
+      <div id="cfgAuto" class="stack" hidden>
+        <div class="info-glass-box"><strong>Auto:</strong> separa la voce dal beat (Demucs), trascrive parola per parola (Whisper) e crea i sottotitoli con template casuali. 30 s di audio ≈ 2 minuti sul Mac.</div>
+        <div class="helper-row">
+          <label class="lang-label">Lingua del parlato
+            <select id="cfgLang" class="select-glass"><option value="it">Italiano</option><option value="auto">Auto</option><option value="en">English</option></select>
+          </label>
+          <button type="button" class="btn-primary-glass" id="cfgRunAuto">Analizza con Auto</button>
+        </div>
+      </div>
+      <div class="busy-box" id="cfgBusy" hidden>
+        <div class="helper-row"><span id="cfgBusyLabel">…</span><strong id="cfgBusyPct"></strong></div>
+        <div class="progress-track"><div class="progress-fill" id="cfgBusyFill"></div></div>
+      </div>
+      <div id="cfgMsg" class="msg" hidden></div>
+    </section>
+
+    <!-- 4. RIEPILOGO + START -->
+    <section class="glass-card config-section rise">
+      <div class="section-head"><h2 class="section-title">Riepilogo</h2><span class="glass-badge">Pronto all'editing</span></div>
+      <div class="summary-grid">
+        <div class="summary-item"><span class="summary-label">Canvas</span><span class="summary-val" id="sumAspect">—</span></div>
+        <div class="summary-item"><span class="summary-label">Video</span><span class="summary-val" id="sumVideo">Non caricato</span></div>
+        <div class="summary-item"><span class="summary-label">Server</span><span class="summary-val" id="sumServer">—</span></div>
+        <div class="summary-item"><span class="summary-label">Sottotitoli</span><span class="summary-val" id="sumSubs">0</span></div>
+      </div>
+      <button type="button" id="cfgStart" class="btn-primary-glass btn-hero-start"><span id="cfgStartLabel">Start · genera i sottotitoli</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg></button>
+      <div class="helper-row center"><button type="button" class="link" id="cfgOpenEditor">Apri l'editor senza generare</button></div>
+    </section>
+  </main>
 </div>
 
-<div id="app" hidden>
-  <section id="stageCol">
-    <div id="canvasArea">
-      <div id="canvasBox">
-        <canvas id="stage"></canvas>
-        <div id="emptyHint"><b>Clicca qui per caricare un video</b><span>oppure usa "Carica video" nel pannello</span></div>
-        <input id="inlineEdit" type="text" hidden spellcheck="false" autocomplete="off">
+<!-- ============ VISTA 3: EDITOR ============ -->
+<div id="app" class="view" hidden>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-group">
+        <button type="button" class="btn-glass sm" data-go="config"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>Configurazione</button>
+        <span class="brand-title">Syntech Reel Studio</span>
+      </div>
+      <div class="brand-group">
+        <button type="button" class="btn-glass sm" id="btnUndo" title="Annulla l'ultima modifica ai sottotitoli (⌘Z / Ctrl+Z)" disabled><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path></svg>Annulla</button>
+        <button type="button" class="glass-badge as-btn" id="btnAspect" title="Cambia formato">Formato</button>
+        <button type="button" class="btn-glass sm" data-go="start">Home</button>
       </div>
     </div>
-    <div id="transport">
-      <button id="btnPlay" type="button" title="Play / Pausa (barra spaziatrice)"><span class="ico"></span></button>
-      <span id="timeLabel">0:00.00 / 0:00.00</span>
-      <span class="hint">Spazio = play/pausa · doppio clic sul testo = modifica · Esc = deseleziona · Canc = elimina blocco</span>
-    </div>
-    <div id="timeline" class="empty">
-      <div id="tlRuler"></div>
-      <div id="tlTrack"></div>
-      <div id="playhead"><i></i></div>
-      <div id="tlEmpty">La timeline apparirà dopo aver caricato un video e premuto Start.</div>
-    </div>
-  </section>
+  </header>
 
-  <div id="splitter" title="Trascina per ridimensionare"></div>
-
-  <aside id="panel">
-    <div id="msgBar" class="msg" hidden></div>
-    <div id="serverBanner" class="banner" hidden>
-      <b>Server non raggiungibile.</b> Puoi comunque modificare e vedere l'anteprima, ma Auto, l'allineamento all'audio e l'esportazione non sono disponibili.
-      <button id="btnRetry" type="button">Riprova</button>
-    </div>
-
-    <section>
-      <h3>Source</h3>
-      <div class="row"><button id="btnSource" type="button">Carica video…</button><span id="srcName" class="grow ell">nessun video</span></div>
-      <div class="row small"><button id="btnAspect" type="button" class="link">Formato</button><span id="uploadStatus" class="muted"></span></div>
-    </section>
-
-    <section>
-      <h3>Testo</h3>
-      <textarea id="txt" rows="4" placeholder="sto contando i soldi, non mi fermo più, ..."></textarea>
-      <div class="muted small">Le virgole separano i blocchi (un blocco = un sottotitolo).</div>
-      <div class="row">
-        <button id="btnAuto" type="button" disabled>Auto</button>
-        <select id="lang" class="small-sel" title="Lingua del parlato">
-          <option value="it">Italiano</option><option value="auto">Auto</option><option value="en">English</option>
-        </select>
-        <span class="muted small grow">Separa la voce, trascrive e crea i sottotitoli.</span>
+  <main id="workspace">
+    <section id="stageCol">
+      <div class="glass-card" id="stageCard">
+        <div id="canvasArea">
+          <div id="canvasBox">
+            <canvas id="stage"></canvas>
+            <div id="emptyHint"><span class="dropzone-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"></rect><polygon points="10 9 15 12 10 15 10 9" fill="currentColor" stroke="none"></polygon></svg></span><b>Clicca o trascina qui un video</b><span>oppure usa "Carica video" nel pannello</span></div>
+            <input id="inlineEdit" type="text" hidden spellcheck="false" autocomplete="off">
+          </div>
+        </div>
       </div>
-      <div id="autoStatus" hidden><span id="autoLabel"></span><progress id="autoProg" max="1"></progress></div>
-    </section>
-
-    <section>
-      <h3>Template</h3>
-      <div id="grid"></div>
-    </section>
-
-    <section>
-      <h3>Posizione</h3>
-      <div class="seg" id="segPos"><button type="button" data-v="top">Alto</button><button type="button" data-v="center">Centro</button><button type="button" data-v="bottom">Basso</button></div>
-      <h3>Allineamento</h3>
-      <div class="seg" id="segAlign"><button type="button" data-v="left">Sinistra</button><button type="button" data-v="center">Centro</button><button type="button" data-v="right">Destra</button></div>
-      <div id="scopeHint" class="muted small"></div>
-    </section>
-
-    <section id="blockEd" hidden>
-      <h3>Blocco selezionato</h3>
-      <input id="bText" type="text" spellcheck="false" autocomplete="off">
-      <div class="row small">
-        <label>Inizio <input id="bStart" type="number" step="0.01" min="0"></label>
-        <label>Fine <input id="bEnd" type="number" step="0.01" min="0"></label>
-        <span class="grow muted">Template: <b id="bTpl"></b></span>
-        <button id="bDelete" type="button" class="link danger">Elimina</button>
+      <div class="glass-card" id="transportCard">
+        <div id="transport">
+          <button id="btnPlay" type="button" class="btn-circle-play" title="Play / Pausa (barra spaziatrice)"><span class="ico"></span></button>
+          <span id="timeLabel" class="timecode">0:00.00 / 0:00.00</span>
+          <span class="hint">Spazio = play/pausa · ←/→ = sposta · doppio clic sul testo = modifica · Esc = deseleziona · Canc = elimina blocco · ⌘Z = annulla</span>
+        </div>
+        <div id="timeline" class="empty">
+          <div id="tlRuler"></div>
+          <div id="tlTrack"></div>
+          <div id="playhead"><i></i></div>
+          <div id="tlEmpty">La timeline apparirà dopo aver caricato un video e premuto Start.</div>
+        </div>
       </div>
     </section>
 
-    <div id="actions">
-      <div class="row">
-        <button id="btnStart" type="button" class="primary" disabled>Start</button>
-        <button id="btnChange" type="button" disabled>Change</button>
-        <button id="btnExport" type="button" disabled>Esporta MP4</button>
+    <div id="splitter" title="Trascina per ridimensionare"></div>
+
+    <aside id="panel" class="glass-card">
+      <div id="msgBar" class="msg" hidden></div>
+      <div id="serverBanner" class="banner" hidden>
+        <b>Server non raggiungibile.</b> Puoi comunque modificare e vedere l'anteprima, ma Auto, l'allineamento all'audio e l'esportazione non sono disponibili.
+        <button id="btnRetry" type="button" class="btn-glass sm">Riprova</button>
       </div>
-      <progress id="expProg" max="1" hidden></progress>
-      <div id="expStatus" class="small"></div>
-      <a id="expLink" hidden>Scarica</a>
-    </div>
-  </aside>
+
+      <section>
+        <h3>Source</h3>
+        <div class="row"><button id="btnSource" type="button" class="btn-glass sm">Carica video…</button><span id="srcName" class="grow ell">nessun video</span><button id="btnRemoveVideo" type="button" class="btn-glass sm danger" title="Rimuovi il video dal progetto">Rimuovi</button></div>
+        <div class="row small"><span id="uploadStatus" class="muted"></span></div>
+      </section>
+
+      <section>
+        <h3>Testo</h3>
+        <textarea id="txt" rows="4" placeholder="sto contando i soldi, non mi fermo più, ..."></textarea>
+        <div class="muted small">Le virgole separano i blocchi (un blocco = un sottotitolo).</div>
+        <div class="row">
+          <button id="btnAuto" type="button" class="btn-glass sm" disabled>Auto</button>
+          <select id="lang" class="select-glass small-sel" title="Lingua del parlato">
+            <option value="it">Italiano</option><option value="auto">Auto</option><option value="en">English</option>
+          </select>
+          <span class="muted small grow">Separa la voce, trascrive e crea i sottotitoli.</span>
+        </div>
+        <div id="autoStatus" hidden><span id="autoLabel"></span><progress id="autoProg" max="1"></progress></div>
+      </section>
+
+      <section>
+        <h3>Template</h3>
+        <div id="grid"></div>
+      </section>
+
+      <section>
+        <h3>Posizione</h3>
+        <div class="seg" id="segPos"><button type="button" data-v="top">Alto</button><button type="button" data-v="center">Centro</button><button type="button" data-v="bottom">Basso</button></div>
+        <h3>Allineamento</h3>
+        <div class="seg" id="segAlign"><button type="button" data-v="left">Sinistra</button><button type="button" data-v="center">Centro</button><button type="button" data-v="right">Destra</button></div>
+        <div id="scopeHint" class="muted small"></div>
+      </section>
+
+      <section id="blockEd" hidden>
+        <h3>Blocco selezionato</h3>
+        <input id="bText" type="text" spellcheck="false" autocomplete="off">
+        <div class="row small">
+          <label>Inizio <input id="bStart" type="number" step="0.01" min="0"></label>
+          <label>Fine <input id="bEnd" type="number" step="0.01" min="0"></label>
+          <span class="grow muted">Template: <b id="bTpl"></b></span>
+          <button id="bDelete" type="button" class="btn-glass sm danger">Elimina</button>
+        </div>
+      </section>
+
+      <section id="blocksSec">
+        <div class="row"><h3 class="grow">Sottotitoli <span id="blocksCount" class="muted"></span></h3><button id="btnClearBlocks" type="button" class="btn-glass sm danger" disabled>Elimina tutti</button></div>
+      </section>
+
+      <div id="actions">
+        <div class="row">
+          <button id="btnStart" type="button" class="btn-primary-glass" disabled>Start</button>
+          <button id="btnChange" type="button" class="btn-glass" disabled>Change</button>
+          <button id="btnExport" type="button" class="btn-glass" disabled>Esporta MP4</button>
+        </div>
+        <progress id="expProg" max="1" hidden></progress>
+        <div id="expStatus" class="small"></div>
+        <a id="expLink" hidden>Scarica</a>
+      </div>
+    </aside>
+  </main>
 </div>
-<input id="fileInput" type="file" accept="video/*" hidden>
+<div id="dropOverlay" hidden><div>Rilascia il video per caricarlo</div></div>
+<input id="fileInput" type="file" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" hidden>
+<input id="txtFileInput" type="file" accept=".txt,.md,text/plain,text/markdown" hidden>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

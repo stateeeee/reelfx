@@ -3,14 +3,15 @@ import * as api from '../api.js';
 import { state, emit, notify } from './state.js';
 
 export async function checkServer() {
-  try { await api.health(); state.serverOk = true; }
-  catch (_) { state.serverOk = false; }
+  try { state.health = await api.health(); state.serverOk = true; }
+  catch (_) { state.serverOk = false; state.health = null; }
   emit('server');
   return state.serverOk;
 }
 
 export function startUpload() {
   const v = state.video;
+  if (!v) return null;
   state.serverId = null;
   state.uploadState = 'uploading';
   emit('server');

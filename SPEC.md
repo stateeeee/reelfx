@@ -36,7 +36,12 @@ Chrome di sistema: `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 
 ## 2. Flusso utente
 
-1. Schermata iniziale: due pulsanti **16:9** e **9:16**. Il canvas di output è 1920×1080 oppure 1080×1920.
+0. Interfaccia "Liquid Glass" (Syntech Reel) in tre viste, con cronologia del browser (`#config`, `#editor`; Indietro funziona):
+   **Home** (pulsante "Crea Reel") → **Configurazione** (pagina che scorre: formato 16:9/9:16, carica video con trascina-e-rilascia,
+   stato del motore AI da `/api/health`, testo manuale o Auto, riepilogo + Start) → **Editor** (descritto sotto).
+   In ogni vista: Home; nell'editor anche "Configurazione" (indietro), Annulla (⌘Z, blocchi+testo), Rimuovi video, Elimina tutti.
+   `?aspect=16:9|9:16` apre direttamente l'editor (usato dagli E2E). Gli ID degli elementi dell'editor sono invariati.
+1. Formato: **16:9** o **9:16** (sezione "Seleziona Canvas", ricordato in localStorage). Il canvas di output è 1920×1080 oppure 1080×1920.
 2. Layout: canvas a sinistra (occupa tutta l'altezza), pannello comandi a destra; uno **splitter trascinabile** tra i due.
    Il canvas mantiene l'aspect ratio scelto (letterbox) e si ridimensiona con lo splitter.
 3. Clic sul canvas vuoto → si apre il Finder (input file). Il video viene adattato in modalità *cover* (riempie e ritaglia al centro).

@@ -14,7 +14,8 @@ I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenz
 
 ## Uso
 1. Doppio clic su **Avvia ReelFX.command**: si apre `http://127.0.0.1:8765`. Chiudi la finestra del terminale per fermare il server.
-2. Scegli 16:9 o 9:16, clicca sul canvas e carica il video.
+2. Premi **Crea Reel**. Nella pagina di configurazione (scorri verso il basso) scegli 16:9 o 9:16, trascina o scegli il video, controlla che il "Motore AI locale" sia tutto verde, scrivi il testo (o scegli Auto) e premi **Start**: si apre l'editor.
+   Puoi sempre tornare indietro (pulsante "Configurazione" o Indietro del browser), alla Home, rimuovere il video, eliminare i sottotitoli e annullare (⌘Z).
 3. **Auto**: separa la voce, trascrive e crea subito i sottotitoli (30 s di audio = ~2 min su CPU). Oppure scrivi tu il testo (le virgole separano i blocchi) e premi **Start**: i blocchi vengono allineati all'audio (parole sbagliate tollerate); se il testo non assomiglia a ciò che Whisper sente, i blocchi vengono distribuiti in modo uniforme.
    Clic sul canvas = seleziona, doppio clic = modifica il testo, trascina i blocchi nella timeline (corpo = sposta, bordi = inizio/fine).
 4. **Esporta MP4**: il file viene salvato in `~/Movies/ReelFX/` (H.264 CRF 16, AAC 320k).
