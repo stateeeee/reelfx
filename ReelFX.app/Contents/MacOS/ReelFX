@@ -30,6 +30,9 @@ mkdir -p .work
 
 # Prima installazione (l'unico momento in cui serve internet)
 if [ ! -x "$PY" ]; then
+  # cartella scaricata come ZIP: macOS blocca i file "da internet"; l'utente ha già autorizzato l'app, sblocca il resto
+  xattr -dr com.apple.quarantine "$ROOT" 2>/dev/null
+  chmod +x "$ROOT"/*.command 2>/dev/null
   if [ "$(dialog "ReelFX non è ancora installato. L'installazione scarica una volta sola Python, Demucs e Whisper (~2 GB, serve internet). Dopo funziona anche offline." "Installa" "Annulla")" = "Installa" ]; then
     chmod +x "Installa ReelFX.command" 2>/dev/null; open -a Terminal "$ROOT/Installa ReelFX.command"
   fi
