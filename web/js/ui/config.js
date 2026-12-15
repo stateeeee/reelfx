@@ -102,11 +102,13 @@ function refresh() {
     const k = el.dataset.eng;
     if (k === 'server') badge(el, sOk == null ? '…' : sOk ? 'Attivo' : 'Non raggiungibile', sOk == null ? '' : sOk ? 'ok' : 'err');
     else if (!sOk || !h) badge(el, '—');
+    else if (k === 'whisper' && h.whisper && h.whisperModel === false) badge(el, 'Modello da scaricare', 'warn');
     else badge(el, h[k] ? 'Pronto' : 'Mancante', h[k] ? 'ok' : 'err');
   }
   const missing = sOk && h ? ['ffmpeg', 'demucs', 'whisper'].filter((k) => !h[k]) : [];
   $('#cfgServerHint').textContent = sOk === false ? 'Avvia "Avvia ReelFX.command" e premi Riprova. Senza server funzionano anteprima ed editing.'
     : missing.length ? `Manca: ${missing.join(', ')} — riesegui "Installa ReelFX.command".`
+      : h && h.whisperModel === false ? 'Il modello Whisper (~1.6 GB) non è ancora scaricato: lo scarica "Installa ReelFX.command" oppure il primo Auto (serve internet).'
       : 'Serve per Auto, allineamento del testo all\'audio ed export.';
   // sottotitoli
   for (const b of document.querySelectorAll('#cfgMode [data-mode]')) b.classList.toggle('active', b.dataset.mode === mode);

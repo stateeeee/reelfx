@@ -113,8 +113,12 @@ def transcribe(upload_id: str, language: str, progress: ProgressCb) -> dict:
     device = None
     if not voc.exists():
         progress("Separazione voce (Demucs)", 0.04)
-        voc, device, err = separate_vocals(
-            wav, d / "demucs", lambda p: progress("Separazione voce (Demucs)", 0.04 + 0.56 * p))
+        best = [0.0]
+
+        def dem(p):  # download dei pesi + separazione: barre sovrapposte, progresso monotono
+            best[0] = max(best[0], p)
+            progress("Separazione voce (Demucs)", 0.04 + 0.56 * best[0])
+        voc, device, err = separate_vocals(wav, d / "demucs", dem)
         if voc is None:
             demucs_note = "Demucs non riuscito, trascritto l'audio originale (" + err + ")"
     else:

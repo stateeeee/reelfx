@@ -100,7 +100,14 @@ def health():
             return importlib.util.find_spec(mod) is not None
         except Exception:
             return False
+    def whisper_model_cached():
+        try:
+            from huggingface_hub import try_to_load_from_cache
+            return isinstance(try_to_load_from_cache(common.WHISPER_REPO, "config.json"), str)
+        except Exception:
+            return False
     return {"ok": True, "demucs": has("demucs"), "whisper": has("mlx_whisper"),
+            "whisperModel": whisper_model_cached(),
             "ffmpeg": Path(common.FFMPEG).exists() or bool(shutil.which("ffmpeg"))}
 
 
