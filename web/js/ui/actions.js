@@ -1,6 +1,7 @@
 // Mutazioni dello stato (blocchi, selezione, impostazioni) + autosalvataggio.
 import { state, emit, getBlock, notify } from './state.js';
 import { saveSoon } from './project.js';
+import { learn } from './vocab.js';
 
 let idc = 0;
 export const newId = () => 'b' + (++idc) + Math.random().toString(36).slice(2, 6);
@@ -59,6 +60,8 @@ export function updateBlock(id, patch) {
 export function setBlockText(id, text) {
   text = String(text).replace(/[,\n]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!text) return false;
+  const old = getBlock(id);
+  if (old && old.text !== text) learn(old.text, text);
   updateBlock(id, { text }); syncText();
   return true;
 }

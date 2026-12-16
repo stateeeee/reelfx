@@ -12,6 +12,7 @@ CACHE = WORK / "cache"
 EXPORTS = WORK / "export"
 PY = str(ROOT / ".venv" / "bin" / "python")
 WHISPER_REPO = "mlx-community/whisper-large-v3-turbo"
+WHISPER_REPO_PRECISE = "mlx-community/whisper-large-v3-mlx"   # modalità Precisa (~3 GB, più lento)
 OUT_DIR = Path.home() / "Movies" / "ReelFX"
 
 for _d in (UPLOADS, CACHE, EXPORTS):

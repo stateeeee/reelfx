@@ -105,6 +105,7 @@ def health():
         running = sum(1 for j in JOBS.values() if j["status"] == "running")
     return {"ok": True, "demucs": has("demucs"), "whisper": has("mlx_whisper"),
             "whisperModel": pipeline.whisper_cached(), "demucsModel": pipeline.demucs_cached(),
+            "preciseModel": pipeline.whisper_cached(common.WHISPER_REPO_PRECISE),
             "busy": QUEUE.qsize() + running,
             "ffmpeg": Path(common.FFMPEG).exists() or bool(shutil.which("ffmpeg"))}
 
@@ -191,6 +192,9 @@ def delete_audio(uid: str):
 class TranscribeReq(BaseModel):
     id: str
     language: str = "it"
+    lyrics: str = ""            # testo scritto dall'utente (modalità Start): guida Whisper
+    vocab: list[str] = []       # parole/nomi ricorrenti dell'utente (dizionario + correzioni imparate)
+    quality: str = "fast"       # fast | precise
 
 
 @app.post("/api/transcribe")
@@ -198,8 +202,11 @@ def transcribe(req: TranscribeReq):
     if not re.fullmatch(r"[0-9a-f]{12}", req.id) or pipeline.source_path(req.id) is None:
         raise HTTPException(404, "Video non trovato: ricaricalo")
     lang = req.language if req.language in ("it", "en", "auto") else "it"
+    quality = req.quality if req.quality in pipeline.QUALITY else "fast"
+    lyrics = str(req.lyrics or "")[:4000]
+    vocab = [str(v)[:40] for v in (req.vocab or [])[:200] if str(v).strip()]
     jid = _new_job("transcribe")
-    QUEUE.put((jid, lambda progress: pipeline.transcribe(req.id, lang, progress)))
+    QUEUE.put((jid, lambda progress: pipeline.transcribe(req.id, lang, progress, lyrics, vocab, quality)))
     return {"job": jid}
 
 
