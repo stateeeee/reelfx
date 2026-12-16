@@ -1,6 +1,6 @@
 // Istanze del motore per blocco (cache) e disegno dell'overlay sottotitoli.
 import { deps } from './deps.js';
-import { state, effPos, effAlign } from './state.js';
+import { state, effPos, effAlign, effScale, effOffX, effOffY, scaleFactor } from './state.js';
 
 const cache = new Map();   // blockId -> {key, inst, pl:Map}
 let slotCounts = null;
@@ -25,10 +25,27 @@ export function getEntry(b) {
 }
 export function placementOf(b, fw, fh) {
   const e = getEntry(b);
-  const pos = effPos(b), al = effAlign(b), k = `${fw}x${fh}|${pos}|${al}`;
+  const pos = effPos(b), al = effAlign(b), sc = effScale(b), ox = effOffX(b), oy = effOffY(b);
+  const k = `${fw}x${fh}|${pos}|${al}|${sc}|${ox}|${oy}`;
   let p = e.pl.get(k);
-  if (!p) { p = deps.engine.computePlacement(e.inst, fw, fh, pos, al); e.pl.set(k, p); }
+  if (!p) {
+    if (e.pl.size > 40) e.pl.clear();   // gli slider generano molte combinazioni: niente crescita infinita
+    p = adjust(deps.engine.computePlacement(e.inst, fw, fh, pos, al), fw, fh, scaleFactor(sc), ox / 100 * fw, oy / 100 * fh);
+    e.pl.set(k, p);
+  }
   return p;
+}
+/** Scala (attorno al centro del testo) e spostamento fine applicati sopra il posizionamento del motore. */
+function adjust(p, fw, fh, k, dx, dy) {
+  if (k === 1 && !dx && !dy) return p;
+  const [a, b, c, d, tx, ty] = p.matrix, bb = p.bbox;
+  const cx = bb.x + bb.w / 2, cy = bb.y + bb.h / 2;
+  return {
+    ...p,
+    matrix: [a * k, b * k, c * k, d * k, cx + (tx - cx) * k + dx, cy + (ty - cy) * k + dy],
+    bbox: { x: cx + (bb.x - cx) * k + dx, y: cy + (bb.y - cy) * k + dy, w: bb.w * k, h: bb.h * k },
+    scale: p.scale * k,
+  };
 }
 export const activeBlocks = (t) => state.blocks.filter((b) => b.templateId && t >= b.start && t < b.end);
 
@@ -60,7 +77,7 @@ export function bboxOf(b, fw, fh) {
 export function warmOne(t, fw, fh, horizon = Infinity) {
   for (const b of state.blocks) {
     if (!b.templateId || b.end <= t || b.start > t + horizon) continue;
-    const key = [b.id, b.templateId, b.text, effPos(b), effAlign(b), fw, fh].join('|');
+    const key = [b.id, b.templateId, b.text, effPos(b), effAlign(b), effScale(b), fw, fh].join('|');
     if (warmed.has(key)) continue;
     warmed.add(key);
     if (!warmCv || warmCv.width !== fw || warmCv.height !== fh) warmCv = new OffscreenCanvas(fw, fh);

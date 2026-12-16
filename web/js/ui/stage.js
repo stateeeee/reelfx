@@ -111,6 +111,7 @@ export async function loadVideoFile(file) {
     const D = video.duration;
     state.blocks = saved.blocks.filter((b) => b.start < D).map((b) => ({ ...b, end: Math.min(b.end, D) }));
     state.text = saved.text ?? state.text; state.position = saved.position || state.position; state.align = saved.align || state.align;
+    for (const k of ['scale', 'offX', 'offY']) if (typeof saved[k] === 'number') state[k] = saved[k];
     state.language = saved.language || state.language; state.selectedTemplate = saved.selectedTemplate || null;
     notify(`Progetto ripristinato dal salvataggio automatico (${state.blocks.length} blocchi).`, 'ok');
   } else notify(null);

@@ -1,6 +1,6 @@
 // Pannello destro (SPEC §2.4).
 import { deps } from './deps.js';
-import { state, on, emit, selectedBlock, notify } from './state.js';
+import { state, on, emit, selectedBlock, notify, effScale, effOffX, effOffY } from './state.js';
 import * as A from './actions.js';
 import { runStart, UserError } from './generate.js';
 import { runExport } from './export.js';
@@ -8,6 +8,7 @@ import { retryServer } from './upload.js';
 
 const $ = (s) => document.querySelector(s);
 let gridBuilt = false, exportUrl = null;
+const FINE = [['rngScale', 'scale', 50], ['rngPos', 'offY', 0], ['rngAlign', 'offX', 0]];
 
 const errMsg = (e) => (e instanceof UserError ? e.message : 'Errore: ' + (e && e.message ? e.message : e));
 
@@ -21,6 +22,12 @@ export function initPanel() {
   for (const b of document.querySelectorAll('#segPos button')) b.addEventListener('click', () => A.setPosition(b.dataset.v));
   for (const b of document.querySelectorAll('#segAlign button')) b.addEventListener('click', () => A.setAlign(b.dataset.v));
   $('#btnExport').addEventListener('click', doExport);
+  // slider Scala e regolazioni fini (doppio clic = valore iniziale)
+  for (const [id, key, def] of FINE) {
+    const r = $('#' + id);
+    r.addEventListener('input', () => A.setFine(key, parseFloat(r.value)));
+    r.addEventListener('dblclick', () => { r.value = def; A.setFine(key, def); });
+  }
 
   // editor blocco selezionato
   $('#bText').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
@@ -94,6 +101,13 @@ function refresh() {
   const pos = b ? (b.position || state.position) : state.position, al = b ? (b.align || state.align) : state.align;
   for (const x of document.querySelectorAll('#segPos button')) x.classList.toggle('on', x.dataset.v === pos);
   for (const x of document.querySelectorAll('#segAlign button')) x.classList.toggle('on', x.dataset.v === al);
+  const fine = { scale: b ? effScale(b) : state.scale, offY: b ? effOffY(b) : state.offY, offX: b ? effOffX(b) : state.offX };
+  for (const [id, key] of FINE) {
+    const r = $('#' + id), v = fine[key];
+    if (r.value !== String(v)) r.value = v;
+    const out = r.parentElement.querySelector('output');
+    out.textContent = key === 'scale' ? String(Math.round(v)) : (v > 0 ? '+' : '') + (Math.round(v * 10) / 10);
+  }
   $('#scopeHint').textContent = b ? 'Vale solo per il blocco selezionato.' : 'Nessun blocco selezionato: vale per tutti.';
   // editor blocco
   $('#blockEd').hidden = !b;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ReelFX — Guida all'uso e ai test</title>
+<title>Reel Syntech — Guida all'uso e ai test</title>
 <style>
   :root {
     --bg: #0b0c10; --card: rgba(255,255,255,.055); --line: rgba(255,255,255,.11);
@@ -85,7 +85,7 @@
 
   <main>
     <section id="cosa">
-      <h1>ReelFX</h1>
+      <h1>Reel Syntech</h1>
       <p class="lead">App per creare reel da clip di 15/30 secondi con sottotitoli animati identici ai 22 template TXTFX di After Effects.
         Gira <b>tutta sul tuo Mac</b>, senza cloud: un piccolo server locale fa l'analisi AI (Demucs separa la voce, Whisper trascrive) e l'export MP4,
         mentre l'interfaccia si usa nel browser all'indirizzo <code>http://127.0.0.1:8765</code>.</p>
@@ -147,7 +147,9 @@
           <h3>Pannello a destra</h3>
           <ul>
             <li><b>Template</b>: con un sottotitolo selezionato, un clic sul template lo applica subito (oppure scegli e premi <b>Change</b>).</li>
-            <li><b>Posizione</b> Alto / Centro / Basso e <b>Allineamento</b> Sinistra / Centro / Destra.</li>
+            <li><b>Posizione</b> Alto / Centro / Basso e <b>Allineamento</b> Sinistra / Centro / Destra; sotto ciascuno uno slider (zero al centro) li regola al millimetro. Il pulsante riporta lo slider a zero.</li>
+            <li><b>Scala</b> 0–100 (parte da 50 = dimensione del template): verso 0 rimpicciolisce, verso 100 ingrandisce. Doppio clic su uno slider = valore iniziale.</li>
+            <li>Senza sottotitolo selezionato Posizione, Allineamento e Scala valgono per tutti; con un sottotitolo selezionato solo per quello.</li>
             <li><b>Start</b> rigenera tutto con template casuali; <b>Esporta MP4</b> crea il video finale.</li>
           </ul>
         </div>
@@ -285,7 +287,9 @@
     ['Template', 'Nell\'editor clicca un sottotitolo, poi un template nella griglia.', 'Il sottotitolo cambia subito animazione.'],
     ['Testo', 'Doppio clic su un sottotitolo, cambia una parola, Invio.', 'Il testo si aggiorna sul canvas e nella timeline.'],
     ['Posizione e allineamento', 'Prova Alto / Centro / Basso e Sinistra / Centro / Destra.', 'Il sottotitolo si sposta di conseguenza.'],
+    ['Scala e regolazioni fini', 'Senza selezione muovi Scala e gli slider sotto Posizione/Allineamento; poi seleziona un sottotitolo e muovili di nuovo.', 'Prima cambiano tutti i sottotitoli, poi solo quello selezionato.'],
     ['Timeline', 'Trascina un blocco e poi un suo bordo.', 'Inizio/fine cambiano; il play rispetta i nuovi tempi.'],
+    ['Zoom timeline', 'Muovi lo slider con la lente accanto al tempo (o ⌘ + rotella sulla timeline).', 'La timeline si allarga e scorre; in play segue la testina.'],
     ['Annulla', 'Premi ⌘Z dopo una modifica.', 'La modifica viene annullata.'],
     ['Chiusura', 'Premi ⌘Q nella finestra di ReelFX, poi riaprila.', 'Il motore si ferma e riparte da solo; il progetto è ancora lì.'],
     ['Export', 'Premi Esporta MP4 e tieni Chrome in primo piano.', 'Il file appare in ~/Movies/ReelFX/ e si apre con QuickTime, con audio e sottotitoli.'],

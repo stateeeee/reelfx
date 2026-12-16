@@ -17,7 +17,7 @@ const locked = () => !!(state.busy || state.exporting);
 export function checkpoint(key = null) {
   const now = Date.now();
   if (key && key === lastKey && hist.length && now - lastPush < 1500) { lastPush = now; return; }
-  hist.push(JSON.stringify({ blocks: state.blocks, text: state.text, position: state.position, align: state.align }));
+  hist.push(JSON.stringify({ blocks: state.blocks, text: state.text, position: state.position, align: state.align, scale: state.scale, offX: state.offX, offY: state.offY }));
   if (hist.length > 80) hist.shift();
   lastKey = key; lastPush = now; emit('history');
 }
@@ -30,6 +30,7 @@ export function undo() {
   state.blocks = o.blocks; state.text = o.text;
   if (o.position) state.position = o.position;
   if (o.align) state.align = o.align;
+  for (const k of ['scale', 'offX', 'offY']) if (typeof o[k] === 'number') state[k] = o[k];
   lastKey = null;
   if (!state.blocks.some((b) => b.id === state.selectedId)) state.selectedId = null;
   emit('blocks'); emit('selection'); emit('text'); emit('settings'); emit('history'); saveSoon();
@@ -78,18 +79,23 @@ export function changeTemplate() {
   if (!b || !state.selectedTemplate) return;
   updateBlock(b.id, { templateId: state.selectedTemplate });
 }
-export function setPosition(v) {
+// Posizione/Allineamento (pulsanti) e Scala/regolazioni fini (slider): con un blocco selezionato valgono solo per lui,
+// senza selezione valgono per tutti (e tolgono le impostazioni dei singoli blocchi). Il pulsante azzera la regolazione fine.
+function setSetting(patch, gestureKey) {
   const b = getBlock(state.selectedId);
-  if (b) updateBlock(b.id, { position: v });
-  else { checkpoint(); state.position = v; for (const x of state.blocks) x.position = null; emit('blocks'); emit('settings'); saveSoon(); }
+  if (b) updateBlock(b.id, patch);
+  else {
+    if (Object.keys(patch).every((k) => state[k] === patch[k] && state.blocks.every((x) => x[k] == null))) return;
+    checkpoint(gestureKey);
+    for (const k of Object.keys(patch)) { state[k] = patch[k]; for (const x of state.blocks) x[k] = null; }
+    emit('blocks'); saveSoon();
+  }
   emit('settings');
 }
-export function setAlign(v) {
-  const b = getBlock(state.selectedId);
-  if (b) updateBlock(b.id, { align: v });
-  else { checkpoint(); state.align = v; for (const x of state.blocks) x.align = null; emit('blocks'); emit('settings'); saveSoon(); }
-  emit('settings');
-}
+export const setPosition = (v) => setSetting({ position: v, offY: 0 });
+export const setAlign = (v) => setSetting({ align: v, offX: 0 });
+/** key: 'scale' | 'offX' | 'offY' (trascinare lo slider = un solo passo di annulla) */
+export const setFine = (key, v) => setSetting({ [key]: v }, 'fine:' + key);
 export function setSelectedTemplate(id) { state.selectedTemplate = id; emit('settings'); saveSoon(); }
 export function setText(t) { if (t === state.text) return; checkpoint('text'); state.text = t; emit('settings'); saveSoon(); }
 export function setLanguage(l) { state.language = l; emit('settings'); saveSoon(); }

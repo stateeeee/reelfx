@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ReelFX · Syntech Reel</title>
+<title>Reel Syntech</title>
 <meta name="claude:search" content="Editor di reel con sottotitoli animati in stile liquid glass scuro. Si sceglie il formato 16:9 o 9:16, si carica un video, si scrive il testo diviso da virgole e si generano sottotitoli animati con 22 template, modificabili su canvas e timeline.">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="css/glass.css">
@@ -15,7 +15,7 @@
 <!-- ============ VISTA 1: HOME ============ -->
 <section id="view-landing" class="view" aria-label="Schermata iniziale">
   <div class="landing-aura" aria-hidden="true"></div>
-  <div class="landing-eyebrow">SYNTECH REEL</div>
+  <div class="landing-eyebrow">REEL SYNTECH</div>
   <button type="button" id="btnCrea" class="btn-crea-reel">Crea Reel</button>
   <div id="bootMsg"></div>
 </section>
@@ -25,7 +25,7 @@
   <header class="app-header">
     <div class="header-inner header-3">
       <div class="brand-group"><button type="button" class="btn-glass btn-back" data-go="start" title="Indietro" style="padding: 7px 14px; font-size: 12.5px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>Back</button></div>
-      <span class="brand-title">Syntech Reel</span>
+      <span class="brand-title">Reel Syntech</span>
       <div class="brand-group">
         <button type="button" class="btn-glass" id="cfgToEditor" style="padding: 7px 14px; font-size: 12.5px;" hidden>Editor ›</button>
         <button type="button" class="btn-glass" data-go="start" style="padding: 7px 14px; font-size: 12.5px;">Home</button>
@@ -121,7 +121,7 @@
         <button type="button" class="segment-btn" data-mode="auto">Ai Analysis</button>
       </div>
       <div id="cfgManual" style="display: flex; flex-direction: column; gap: 14px;">
-        <div class="info-glass-box"><strong>Controllo assoluto:</strong> ogni parola mantiene esattamente le maiuscole e l'ortografia che inserisci. Usa la virgola <strong>,</strong> per separare le frasi che appariranno in sequenza sullo schermo. Con il motore AI attivo le frasi vengono sincronizzate con la voce.</div>
+        <div class="info-plain"><strong>Controllo assoluto:</strong> ogni parola mantiene esattamente le maiuscole e l'ortografia che inserisci. Usa la virgola <strong>,</strong> per separare le frasi che appariranno in sequenza sullo schermo. Con il motore AI attivo le frasi vengono sincronizzate con la voce.</div>
         <div class="helper-row">
           <button type="button" class="btn-glass" id="cfgImport"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>Importa script</button>
           <button type="button" class="btn-glass" id="cfgClearText">Elimina</button>
@@ -131,7 +131,7 @@
         <div class="phrases-chips" id="cfgChips"></div>
       </div>
       <div id="cfgAuto" style="display: flex; flex-direction: column; gap: 14px;" hidden>
-        <div class="info-glass-box"><strong>Ai Analysis (Demucs + Whisper):</strong> separa la voce dal beat, trascrive parola per parola e crea i sottotitoli con template casuali. Usa la traccia audio caricata, oppure l'audio del video. 30 s di audio ≈ 2 minuti sul Mac (modalità Veloce).</div>
+        <div class="info-plain"><strong>Ai Analysis:</strong> separa la voce dal beat, trascrive parola per parola e crea i sottotitoli con template casuali. Usa la traccia audio caricata, oppure l'audio del video. 30 s di audio ≈ 2 minuti sul Mac (modalità Veloce).</div>
         <div class="helper-row">
           <label class="lang-label">Lingua del parlato
             <select id="cfgLang" class="select-glass"><option value="it">Italiano</option><option value="auto">Auto</option><option value="en">English</option></select>
@@ -140,7 +140,7 @@
         </div>
       </div>
       <div id="cfgPrecision" style="display: flex; flex-direction: column; gap: 10px;">
-        <div class="info-glass-box"><strong>Precisione trascrizione:</strong> quando correggi una parola sul canvas, ReelFX se la ricorda e la corregge da solo le volte successive.</div>
+        <div class="info-plain"><strong>Precisione trascrizione:</strong> quando correggi una parola sul canvas, Reel Syntech se la ricorda e la corregge da solo le volte successive.</div>
         <div class="helper-row">
           <label class="lang-label">Qualità
             <select id="cfgQuality" class="select-glass"><option value="fast">Veloce</option><option value="precise">Precisa – più lenta</option></select>
@@ -184,7 +184,7 @@
       <div class="brand-group">
         <button type="button" class="btn-glass sm btn-back" data-go="config" title="Indietro alla configurazione"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>Back</button>
       </div>
-      <span class="brand-title">Syntech Reel Studio</span>
+      <span class="brand-title">Reel Syntech Studio</span>
       <div class="brand-group">
         <button type="button" class="btn-glass sm" data-go="start">Home</button>
       </div>
@@ -206,12 +206,15 @@
         <div id="transport">
           <button id="btnPlay" type="button" class="btn-circle-play" title="Play / Pausa (barra spaziatrice)"><span class="ico"></span></button>
           <span id="timeLabel" class="timecode">0:00.00 / 0:00.00</span>
+          <label class="tl-zoom" title="Zoom della timeline (anche ⌘/Ctrl + rotella sulla timeline)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg><input type="range" id="tlZoom" min="0" max="100" step="1" value="0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line><line x1="8" y1="11" x2="14" y2="11"></line><line x1="11" y1="8" x2="11" y2="14"></line></svg></label>
           <span class="hint">Spazio = play/pausa · ←/→ = sposta · doppio clic sul testo = modifica · Esc = deseleziona · Canc = elimina blocco · ⌘Z = annulla</span>
         </div>
         <div id="timeline" class="empty">
-          <div id="tlRuler"></div>
-          <div id="tlTrack"></div>
-          <div id="playhead"><i></i></div>
+          <div id="tlScroll"><div id="tlInner">
+            <div id="tlRuler"></div>
+            <div id="tlTrack"></div>
+            <div id="playhead"><i></i></div>
+          </div></div>
           <div id="tlEmpty">La timeline apparirà dopo aver caricato un video e premuto Start.</div>
         </div>
       </div>
@@ -234,8 +237,12 @@
       <section>
         <h3>Posizione</h3>
         <div class="seg" id="segPos"><button type="button" data-v="bottom">Basso</button><button type="button" data-v="center">Centro</button><button type="button" data-v="top">Alto</button></div>
+        <div class="fine-row" title="Regolazione fine della posizione verticale (doppio clic = torna al centro)"><span class="fine-end">Su</span><input type="range" id="rngPos" min="-50" max="50" step="0.1" value="0"><span class="fine-end">Giù</span><output id="valPos">0</output></div>
         <h3>Allineamento</h3>
         <div class="seg" id="segAlign"><button type="button" data-v="left">Sinistra</button><button type="button" data-v="center">Centro</button><button type="button" data-v="right">Destra</button></div>
+        <div class="fine-row" title="Regolazione fine dell'allineamento orizzontale (doppio clic = torna al centro)"><span class="fine-end">Sx</span><input type="range" id="rngAlign" min="-50" max="50" step="0.1" value="0"><span class="fine-end">Dx</span><output id="valAlign">0</output></div>
+        <h3>Scala</h3>
+        <div class="fine-row" title="Dimensione del testo: 50 = come il template (doppio clic = torna a 50)"><span class="fine-end">0</span><input type="range" id="rngScale" min="0" max="100" step="1" value="50"><span class="fine-end">100</span><output id="valScale">50</output></div>
         <div id="scopeHint" class="muted small"></div>
       </section>
 

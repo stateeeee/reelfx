@@ -77,7 +77,7 @@ function finish(blocks, noCheckpoint = false) {
   bl = layout.assignTemplates(bl, engine.getTemplates(), newSeed());
   setBlocks(bl.map((b) => ({
     id: newId(), text: b.text, start: b.start, end: b.end, templateId: b.templateId,
-    position: null, align: null, seed: newSeed(),
+    position: null, align: null, scale: null, offX: null, offY: null, seed: newSeed(),
   })), { snapshot: !noCheckpoint });
 }
 

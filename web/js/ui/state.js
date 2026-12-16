@@ -11,11 +11,13 @@ export const state = {
   serverId: null,
   uploadState: 'none',     // none | uploading | ok | error | noserver
   uploadPromise: null,
-  blocks: [],              // {id,text,start,end,templateId,position,align,seed}
+  blocks: [],              // {id,text,start,end,templateId,position,align,seed,scale,offX,offY} (null = valore globale)
   selectedId: null,
   selectedTemplate: null,
   position: 'bottom',
   align: 'center',
+  scale: 50,               // slider Scala 0..100 (50 = dimensione del template)
+  offX: 0, offY: 0,        // regolazione fine allineamento/posizione, in % del fotogramma (-50..50)
   language: 'it',
   text: '',
   playing: false,
@@ -32,6 +34,11 @@ export function notify(text, kind = 'info') { state.msg = text ? { text, kind } 
 export function setBusy(busy) { state.busy = busy; emit('busy'); }
 export const effPos = (b) => b.position || state.position;
 export const effAlign = (b) => b.align || state.align;
+export const effScale = (b) => b.scale ?? state.scale;
+export const effOffX = (b) => b.offX ?? state.offX;
+export const effOffY = (b) => b.offY ?? state.offY;
+/** Slider Scala (0..100, 50 = 1×) → fattore: 0 = 1/3×, 100 = 3×. */
+export const scaleFactor = (v) => Math.pow(3, (v - 50) / 50);
 export function fmtTime(t) {
   if (!isFinite(t)) t = 0;
   const m = Math.floor(t / 60), s = t - m * 60;

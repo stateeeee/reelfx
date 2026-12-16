@@ -198,6 +198,6 @@ function refresh() {
     : sOk === false ? 'Motore AI locale spento: anteprima ed editing funzionano; per Ai Analysis, sincronizzazione ed export MP4 avvia "Avvia ReelFX.command" (la pagina se ne accorge da sola).'
       : miss.length ? `Motore AI locale attivo, ma manca: ${miss.join(', ')} (riesegui "Installa ReelFX.command").`
         : h && h.whisperModel === false ? 'Motore AI locale attivo · il modello Whisper (~1.6 GB) verrà scaricato al primo Auto.'
-          : 'Motore AI locale attivo · Demucs, Whisper e ffmpeg pronti.';
+          : '';
 }
 export { refresh as refreshConfig };

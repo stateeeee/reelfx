@@ -4,24 +4,66 @@ import { select, updateBlock, setGesture } from './actions.js';
 import { curTime } from './stage.js';
 
 const $ = (s) => document.querySelector(s);
-let tl, track, ruler, head, drag = null;
+let tl, track, ruler, head, scroller, inner, zoomEl, drag = null;
+let zoom = 1;   // 1 = tutta la durata visibile; come in Premiere, lo slider allarga la timeline
 const MIN = 0.2;
 const dur = () => state.video?.duration || 0;
 const timeAt = (clientX) => { const r = track.getBoundingClientRect(); return Math.max(0, Math.min(dur(), (clientX - r.left) / r.width * dur())); };
 
 export function initTimeline() {
   tl = $('#timeline'); track = $('#tlTrack'); ruler = $('#tlRuler'); head = $('#playhead');
+  scroller = $('#tlScroll'); inner = $('#tlInner'); zoomEl = $('#tlZoom');
+  zoomEl.addEventListener('input', () => setZoom(zoomFromSlider(+zoomEl.value)));
+  zoomEl.addEventListener('dblclick', () => setZoom(1));
+  // ⌘/Ctrl + rotella (o pinch sul trackpad) sulla timeline = zoom attorno al puntatore
+  tl.addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || !dur()) return;
+    e.preventDefault();
+    setZoom(zoom * Math.exp(-e.deltaY * 0.01), e.clientX);
+  }, { passive: false });
   tl.addEventListener('pointerdown', onDown);
   tl.addEventListener('pointermove', onMove);
   tl.addEventListener('pointerup', onUp);
   tl.addEventListener('pointercancel', onUp);
-  on((k) => { if (['blocks', 'selection', 'video'].includes(k)) render(); });
+  on((k) => {
+    if (k === 'video') { zoom = 1; inner.style.width = '100%'; zoomEl.value = 0; scroller.scrollLeft = 0; }
+    if (['blocks', 'selection', 'video'].includes(k)) render();
+    if (k === 'selection' && zoom > 1 && !drag) revealSelected();
+  });
   new ResizeObserver(render).observe(tl);
   render();
 }
 export function updatePlayhead(t) {
   const D = dur(); head.style.display = D ? '' : 'none';
-  if (D) head.style.left = (t / D * 100) + '%';
+  if (!D) return;
+  head.style.left = (t / D * 100) + '%';
+  // in riproduzione, con la timeline ingrandita, la vista segue la testina
+  if (zoom > 1 && state.playing && !drag) {
+    const x = t / D * inner.clientWidth, v0 = scroller.scrollLeft, w = scroller.clientWidth;
+    if (x < v0 || x > v0 + w * 0.92) scroller.scrollLeft = x - w * 0.08;
+  }
+}
+
+const maxZoom = () => Math.max(2, dur() / 1.5);   // al massimo ~1,5 s visibili
+const zoomFromSlider = (v) => Math.pow(maxZoom(), v / 100);
+/** Imposta lo zoom tenendo fermo il punto sotto clientX (o la testina, se visibile, altrimenti il centro). */
+export function setZoom(z, clientX = null) {
+  const D = dur();
+  z = Math.max(1, Math.min(maxZoom(), z || 1));
+  const r = scroller.getBoundingClientRect();
+  let ax;
+  if (clientX != null) ax = clientX - r.left;
+  else {
+    const hx = (parseFloat(head.style.left) || 0) / 100 * inner.clientWidth - scroller.scrollLeft;
+    ax = D && hx >= 0 && hx <= r.width ? hx : r.width / 2;
+  }
+  const frac = (scroller.scrollLeft + ax) / (inner.clientWidth || 1);
+  zoom = z;
+  inner.style.width = (z * 100) + '%';
+  scroller.scrollLeft = frac * inner.clientWidth - ax;
+  const sv = Math.round(Math.log(z) / Math.log(maxZoom()) * 100);
+  if (+zoomEl.value !== sv) zoomEl.value = sv;
+  render();
 }
 
 export function render() {
@@ -30,11 +72,11 @@ export function render() {
   tl.classList.toggle('empty', !D);
   if (!D) return;
   const w = track.clientWidth || 600;
-  const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
+  const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
   const step = steps.find((s) => s / D * w >= 56) || 600;
-  for (let t = 0; t <= D + 1e-6; t += step) {
+  for (let i = 0, t = 0; t <= D + 1e-6; t = ++i * step) {
     const m = document.createElement('span'); m.className = 'tick'; m.style.left = (t / D * 100) + '%';
-    m.textContent = t >= 60 ? `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}` : t + 's';
+    m.textContent = t >= 60 ? `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}` : +t.toFixed(2) + 's';
     ruler.appendChild(m);
   }
   for (const b of state.blocks) {
@@ -50,12 +92,19 @@ export function render() {
   }
 }
 
+function revealSelected() {
+  const b = getBlock(state.selectedId), D = dur(); if (!b || !D) return;
+  const W = inner.clientWidth, x0 = b.start / D * W, x1 = b.end / D * W, v0 = scroller.scrollLeft, w = scroller.clientWidth;
+  if (x0 < v0 || x1 > v0 + w) scroller.scrollLeft = Math.max(0, x0 - w * 0.1);
+}
+
 function neighbours(id) {
   const others = state.blocks.filter((b) => b.id !== id).sort((a, b) => a.start - b.start);
   return others;
 }
 function onDown(e) {
   if (!dur() || e.button !== 0) return;
+  if (e.target === scroller) return;   // barra di scorrimento della timeline ingrandita
   tl.setPointerCapture(e.pointerId);
   const el = e.target.closest('.tlblock');
   if (el) {
