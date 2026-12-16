@@ -27,7 +27,6 @@
       <div class="brand-group"><button type="button" class="btn-glass btn-back" data-go="start" title="Indietro" style="padding: 7px 14px; font-size: 12.5px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>Back</button></div>
       <span class="brand-title">Reel Syntech</span>
       <div class="brand-group">
-        <button type="button" class="btn-glass" id="cfgToEditor" style="padding: 7px 14px; font-size: 12.5px;" hidden>Editor ›</button>
         <button type="button" class="btn-glass" data-go="start" style="padding: 7px 14px; font-size: 12.5px;">Home</button>
       </div>
     </div>
@@ -74,7 +73,7 @@
             </div>
           </div>
         </div>
-        <div class="helper-row"><span>Il video deve essere già pronto di durata e contenuti.</span></div>
+        <div class="helper-row"><span>Carica un video già editato a cui devi aggiungere solo i sottotitoli</span></div>
       </section>
 
       <section class="glass-card config-section" id="sec-audio">
@@ -143,10 +142,9 @@
         <div class="info-plain"><strong>Precisione trascrizione:</strong> quando correggi una parola sul canvas, Reel Syntech se la ricorda e la corregge da solo le volte successive.</div>
         <div class="helper-row">
           <label class="lang-label">Qualità
-            <select id="cfgQuality" class="select-glass"><option value="fast">Veloce</option><option value="precise">Precisa – più lenta</option></select>
+            <select id="cfgQuality" class="select-glass"><option value="fast">Veloce</option><option value="precise">Precisa</option></select>
           </label>
         </div>
-        <div id="cfgQualityNote" class="helper-row" hidden><span id="cfgQualityNoteTxt"></span></div>
         <span class="lang-label">Parole ricorrenti (nomi, slang)</span>
         <textarea id="cfgVocab" class="lyrics-textarea" rows="3" style="min-height: 72px; height: 72px;" spellcheck="false" placeholder="Nomi e slang che ricorrono: nome dell'artista, featuring, parole inventate… separati da virgola"></textarea>
         <div class="helper-row"><span>Correzioni imparate: <strong id="cfgCorrCount">0</strong></span><button type="button" class="btn-glass" id="cfgResetCorr">Azzera</button></div>
@@ -206,8 +204,7 @@
         <div id="transport">
           <button id="btnPlay" type="button" class="btn-circle-play" title="Play / Pausa (barra spaziatrice)"><span class="ico"></span></button>
           <span id="timeLabel" class="timecode">0:00.00 / 0:00.00</span>
-          <label class="tl-zoom" title="Zoom della timeline (anche ⌘/Ctrl + rotella sulla timeline)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg><input type="range" id="tlZoom" min="0" max="100" step="1" value="0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line><line x1="8" y1="11" x2="14" y2="11"></line><line x1="11" y1="8" x2="11" y2="14"></line></svg></label>
-          <span class="hint">Spazio = play/pausa · ←/→ = sposta · doppio clic sul testo = modifica · Esc = deseleziona · Canc = elimina blocco · ⌘Z = annulla</span>
+          <label class="tl-zoom tl-zoom-right" title="Zoom della timeline (anche ⌘/Ctrl + rotella sulla timeline)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg><input type="range" id="tlZoom" min="0" max="100" step="1" value="0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line><line x1="8" y1="11" x2="14" y2="11"></line><line x1="11" y1="8" x2="11" y2="14"></line></svg></label>
         </div>
         <div id="timeline" class="empty">
           <div id="tlScroll"><div id="tlInner">
@@ -237,13 +234,21 @@
       <section>
         <h3>Posizione</h3>
         <div class="seg" id="segPos"><button type="button" data-v="bottom">Basso</button><button type="button" data-v="center">Centro</button><button type="button" data-v="top">Alto</button></div>
-        <div class="fine-row" title="Regolazione fine della posizione verticale (doppio clic = torna al centro)"><span class="fine-end">Su</span><input type="range" id="rngPos" min="-50" max="50" step="0.1" value="0"><span class="fine-end">Giù</span><output id="valPos">0</output></div>
+        <div class="fine-row" title="Regolazione fine della posizione verticale (doppio clic = torna al centro)"><span class="fine-end">Giù</span><input type="range" id="rngPos" min="-50" max="50" step="0.1" value="0"><span class="fine-end">Su</span><input type="text" class="fine-val" id="valPos" value="0" inputmode="decimal" spellcheck="false" autocomplete="off" title="Clicca e scrivi un valore, poi Invio"></div>
         <h3>Allineamento</h3>
         <div class="seg" id="segAlign"><button type="button" data-v="left">Sinistra</button><button type="button" data-v="center">Centro</button><button type="button" data-v="right">Destra</button></div>
-        <div class="fine-row" title="Regolazione fine dell'allineamento orizzontale (doppio clic = torna al centro)"><span class="fine-end">Sx</span><input type="range" id="rngAlign" min="-50" max="50" step="0.1" value="0"><span class="fine-end">Dx</span><output id="valAlign">0</output></div>
+        <div class="fine-row" title="Regolazione fine dell'allineamento orizzontale (doppio clic = torna al centro)"><span class="fine-end">Sx</span><input type="range" id="rngAlign" min="-50" max="50" step="0.1" value="0"><span class="fine-end">Dx</span><input type="text" class="fine-val" id="valAlign" value="0" inputmode="decimal" spellcheck="false" autocomplete="off" title="Clicca e scrivi un valore, poi Invio"></div>
         <h3>Scala</h3>
-        <div class="fine-row" title="Dimensione del testo: 50 = come il template (doppio clic = torna a 50)"><span class="fine-end">0</span><input type="range" id="rngScale" min="0" max="100" step="1" value="50"><span class="fine-end">100</span><output id="valScale">50</output></div>
+        <div class="fine-row" title="Dimensione del testo: 50 = come il template (doppio clic = torna a 50)"><span class="fine-end">0</span><input type="range" id="rngScale" min="0" max="100" step="1" value="50"><span class="fine-end">100</span><input type="text" class="fine-val" id="valScale" value="50" inputmode="decimal" spellcheck="false" autocomplete="off" title="Clicca e scrivi un valore, poi Invio"></div>
         <div id="scopeHint" class="muted small"></div>
+      </section>
+
+      <section id="opacitySec">
+        <h3>Opacità</h3>
+        <div class="fine-row" title="Opacità del video: 100 = piena, 0 = nero (doppio clic = torna a 100)"><span class="fine-end">0</span><input type="range" id="rngOpVideo" min="0" max="100" step="1" value="100"><span class="fine-end">100</span><input type="text" class="fine-val" id="valOpVideo" value="100" inputmode="decimal" spellcheck="false" autocomplete="off" title="Clicca e scrivi un valore, poi Invio"></div>
+        <div class="op-label">Video</div>
+        <div class="fine-row" title="Opacità dei sottotitoli: 100 = piena, 0 = invisibili (doppio clic = torna a 100)"><span class="fine-end">0</span><input type="range" id="rngOpText" min="0" max="100" step="1" value="100"><span class="fine-end">100</span><input type="text" class="fine-val" id="valOpText" value="100" inputmode="decimal" spellcheck="false" autocomplete="off" title="Clicca e scrivi un valore, poi Invio"></div>
+        <div class="op-label">Text</div>
       </section>
 
       <section id="blockEd" hidden>
@@ -263,10 +268,11 @@
 
       <div id="actions">
         <div class="row">
-          <button id="btnStart" type="button" class="btn-primary-glass" disabled>Start</button>
-          <button id="btnChange" type="button" class="btn-glass" disabled>Change</button>
-          <button id="btnExport" type="button" class="btn-glass" disabled>Esporta MP4</button>
+          <button id="btnShortcut" type="button" class="btn-black" aria-expanded="false">Shortcut</button>
+          <button id="btnPreview" type="button" class="btn-black" disabled>Anteprima</button>
+          <button id="btnExport" type="button" class="btn-black" disabled>Export .mp4</button>
         </div>
+        <div id="shortcutBox" class="shortcut-box" hidden><b>Timeline shortcut:</b> Spazio = play/pausa · ←/→ = sposta · doppio clic sul testo = modifica · Esc = deseleziona · Canc = elimina blocco · ⌘Z = annulla</div>
         <div id="autoStatus" hidden><span id="autoLabel"></span><progress id="autoProg" max="1"></progress></div>
         <progress id="expProg" max="1" hidden></progress>
         <div id="expStatus" class="small"></div>
@@ -274,6 +280,16 @@
       </div>
     </aside>
   </main>
+</div>
+<div id="igModal" class="ig-modal" hidden>
+  <div class="ig-wrap">
+    <div class="ig-top">
+      <div class="seg" id="igMode"><button type="button" data-v="reel">Reels</button><button type="button" data-v="feed">Feed</button></div>
+      <span class="ig-note">Anteprima del fotogramma fermo sulla timeline, come apparirebbe su Instagram</span>
+      <button type="button" class="btn-glass sm" id="igClose">Chiudi</button>
+    </div>
+    <div id="igPhone" class="ig-phone"></div>
+  </div>
 </div>
 <div id="dropOverlay" hidden><div>Rilascia il video, la traccia audio o il testo</div></div>
 <audio id="cfgAudioEl" preload="auto" hidden></audio>

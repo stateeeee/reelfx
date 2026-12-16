@@ -17,7 +17,7 @@ const locked = () => !!(state.busy || state.exporting);
 export function checkpoint(key = null) {
   const now = Date.now();
   if (key && key === lastKey && hist.length && now - lastPush < 1500) { lastPush = now; return; }
-  hist.push(JSON.stringify({ blocks: state.blocks, text: state.text, position: state.position, align: state.align, scale: state.scale, offX: state.offX, offY: state.offY }));
+  hist.push(JSON.stringify({ blocks: state.blocks, text: state.text, position: state.position, align: state.align, scale: state.scale, offX: state.offX, offY: state.offY, videoOpacity: state.videoOpacity, textOpacity: state.textOpacity }));
   if (hist.length > 80) hist.shift();
   lastKey = key; lastPush = now; emit('history');
 }
@@ -30,7 +30,7 @@ export function undo() {
   state.blocks = o.blocks; state.text = o.text;
   if (o.position) state.position = o.position;
   if (o.align) state.align = o.align;
-  for (const k of ['scale', 'offX', 'offY']) if (typeof o[k] === 'number') state[k] = o[k];
+  for (const k of ['scale', 'offX', 'offY', 'videoOpacity', 'textOpacity']) if (typeof o[k] === 'number') state[k] = o[k];
   lastKey = null;
   if (!state.blocks.some((b) => b.id === state.selectedId)) state.selectedId = null;
   emit('blocks'); emit('selection'); emit('text'); emit('settings'); emit('history'); saveSoon();
@@ -96,6 +96,13 @@ export const setPosition = (v) => setSetting({ position: v, offY: 0 });
 export const setAlign = (v) => setSetting({ align: v, offX: 0 });
 /** key: 'scale' | 'offX' | 'offY' (trascinare lo slider = un solo passo di annulla) */
 export const setFine = (key, v) => setSetting({ [key]: v }, 'fine:' + key);
+/** Opacità globali (key: 'videoOpacity' | 'textOpacity', 0..100): valgono per tutto il reel, anche nell'export. */
+export function setOpacity(key, v) {
+  v = Math.max(0, Math.min(100, Math.round(v)));
+  if (state[key] === v) return;
+  checkpoint('op:' + key);
+  state[key] = v; emit('settings'); saveSoon();
+}
 export function setSelectedTemplate(id) { state.selectedTemplate = id; emit('settings'); saveSoon(); }
 export function setText(t) { if (t === state.text) return; checkpoint('text'); state.text = t; emit('settings'); saveSoon(); }
 export function setLanguage(l) { state.language = l; emit('settings'); saveSoon(); }

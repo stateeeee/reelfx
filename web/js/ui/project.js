@@ -9,7 +9,7 @@ export function saveNow() {
     localStorage.setItem(key(state.video.name), JSON.stringify({
       v: 1, savedAt: Date.now(), duration: state.video.duration,
       blocks: state.blocks, text: state.text, position: state.position, align: state.align,
-      scale: state.scale, offX: state.offX, offY: state.offY,
+      scale: state.scale, offX: state.offX, offY: state.offY, videoOpacity: state.videoOpacity, textOpacity: state.textOpacity,
       language: state.language, selectedTemplate: state.selectedTemplate,
     }));
   } catch (_) { /* quota */ }

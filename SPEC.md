@@ -57,9 +57,9 @@ Chrome di sistema: `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
    - griglia **Template** (22 card con GIF di anteprima, etichetta "TXT N")
    - Posizione: **Alto / Centro / Basso**
    - Allineamento: **Sinistra / Centro / Destra**
-   - **Start** → genera tutti i sottotitoli, assegnando **template casuali** (mai lo stesso due volte di fila)
-   - **Change** → sostituisce il template del sottotitolo selezionato con quello selezionato nella griglia
-   - **Esporta MP4**
+   - Scala, regolazioni fini (numero a destra modificabile da tastiera; Posizione: Giù a sinistra, Su a destra), **Opacità** Video/Text (0-100, globali, anche nell'export)
+   - bottoni neri: **Shortcut** (scorciatoie della timeline), **Anteprima** (fotogramma corrente in una schermata Instagram Reels/Feed, `ui/preview.js`), **Export .mp4**
+   - la generazione (template **casuali**, mai lo stesso due volte di fila) parte dalla Configurazione; un clic su un template con un sottotitolo selezionato lo applica subito
 5. Sotto il canvas: play/pausa, tempo, timeline con i blocchi (trascinabili per spostare inizio/fine).
 6. Clic su un sottotitolo nel canvas → selezionato (riquadro). Doppio clic → editor testo inline; Invio conferma.
    Con un blocco selezionato, Posizione/Allineamento valgono solo per quel blocco; senza selezione valgono per tutti.
@@ -195,7 +195,7 @@ Allineamento: Sinistra/Destra → bbox a margine 6%; inoltre ogni layer viene tr
   - `quality`: `fast` (default) = whisper-large-v3-turbo + htdemucs; `precise` = whisper-large-v3-mlx + htdemucs_ft (~3-4 volte più lenta, ~3 GB al primo uso).
 - `POST /api/export/start {id, width, height, fps, duration}` → `{job}`
 - `POST /api/export/{job}/frames` (multipart: più file `f_<indice>.png`, overlay trasparenti a risoluzione di output)
-- `POST /api/export/{job}/finish` → `{job}` (ffmpeg: video sorgente scalato/ritagliato in *cover* + overlay PNG + audio originale → H.264 CRF 16, yuv420p, AAC 320k, +faststart)
+- `POST /api/export/{job}/finish` → `{job}` (ffmpeg: video sorgente scalato/ritagliato in *cover* + overlay PNG + audio originale → scala lanczos, opacità video (`videoOpacity` 0-100, su nero) e overlay in RGB, H.264 High CRF 4 preset slow, yuv420p BT.709, audio AAC copiato (altrimenti AAC 320k), +faststart)
 - `GET /api/export/{job}/file` → MP4; il file viene anche salvato in `~/Movies/ReelFX/`.
 
 ## 11. Interfaccia effetti (`web/js/engine/effects.js`, posseduto dall'agente effetti)

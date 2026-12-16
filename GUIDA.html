@@ -146,11 +146,13 @@
           </ul>
           <h3>Pannello a destra</h3>
           <ul>
-            <li><b>Template</b>: con un sottotitolo selezionato, un clic sul template lo applica subito (oppure scegli e premi <b>Change</b>).</li>
-            <li><b>Posizione</b> Alto / Centro / Basso e <b>Allineamento</b> Sinistra / Centro / Destra; sotto ciascuno uno slider (zero al centro) li regola al millimetro. Il pulsante riporta lo slider a zero.</li>
-            <li><b>Scala</b> 0–100 (parte da 50 = dimensione del template): verso 0 rimpicciolisce, verso 100 ingrandisce. Doppio clic su uno slider = valore iniziale.</li>
+            <li><b>Template</b>: con un sottotitolo selezionato, un clic sul template lo applica subito.</li>
+            <li><b>Posizione</b> Alto / Centro / Basso e <b>Allineamento</b> Sinistra / Centro / Destra; sotto ciascuno uno slider (zero al centro) li regola al millimetro: in Posizione <b>Giù</b> è a sinistra e <b>Su</b> a destra. Il pulsante riporta lo slider a zero.</li>
+            <li><b>Scala</b> 0–100 (parte da 50 = dimensione del template): verso 0 rimpicciolisce, verso 100 ingrandisce. Doppio clic su uno slider = valore iniziale. Il <b>numero</b> a destra di ogni slider si clicca e si scrive dalla tastiera (<kbd>Invio</kbd> conferma, <kbd>Esc</kbd> annulla, <kbd>↑</kbd>/<kbd>↓</kbd> = ±1).</li>
             <li>Senza sottotitolo selezionato Posizione, Allineamento e Scala valgono per tutti; con un sottotitolo selezionato solo per quello.</li>
-            <li><b>Start</b> rigenera tutto con template casuali; <b>Esporta MP4</b> crea il video finale.</li>
+            <li><b>Opacità</b>: slider <b>Video</b> e <b>Text</b>, 0–100 (100 a destra = piena). Il video sfuma verso il nero, i sottotitoli diventano trasparenti; vale anche nell'export.</li>
+            <li>In fondo, tre bottoni neri: <b>Shortcut</b> mostra le scorciatoie della timeline; <b>Anteprima</b> mostra il fotogramma dove è ferma la timeline dentro una schermata Instagram (Reels o Feed, per tutti i formati; <kbd>Esc</kbd> chiude); <b>Export .mp4</b> crea il video finale alla massima qualità.</li>
+            <li>Per rigenerare i sottotitoli da capo torna in Configurazione (Back).</li>
           </ul>
         </div>
         <div>
@@ -191,7 +193,7 @@
 
       <h3>Precisione trascrizione</h3>
       <ul>
-        <li><b>Qualità</b> (in Configurazione): <b>Veloce</b> (default) o <b>Precisa – più lenta</b>, che usa modelli più grandi: circa 3-4 volte più lenta e scarica ~3 GB la prima volta.</li>
+        <li><b>Qualità</b> (in Configurazione): <b>Veloce</b> (default) o <b>Precisa</b>, che usa modelli più grandi: circa 3-4 volte più lenta e scarica ~3 GB la prima volta.</li>
         <li><b>Parole ricorrenti</b>: nome dell'artista, featuring, slang e parole inventate, separati da virgola. Whisper le usa come suggerimento e le riconosce meglio.</li>
         <li><b>Correzioni imparate</b>: quando modifichi un sottotitolo sul canvas (doppio clic) ReelFX ricorda parola sbagliata → giusta. Una parola lunga (5+ lettere) viene corretta da sola alle analisi successive; le parole corte solo dopo due correzioni uguali. Il pulsante <b>Azzera</b> cancella tutto.</li>
         <li>Le frasi fantasma tipiche dei silenzi ("Sottotitoli…", "Grazie per la visione") vengono scartate in automatico.</li>
@@ -248,7 +250,7 @@
     <section id="file">
       <h2>9 · Dove sono i file</h2>
       <table>
-        <tr><td><b>Video esportati</b></td><td><code>~/Movies/ReelFX/</code> (H.264 CRF 16, audio AAC 320k)</td></tr>
+        <tr><td><b>Video esportati</b></td><td><code>~/Movies/ReelFX/</code> (H.264 High visivamente lossless, CRF 4 preset slow, BT.709; audio AAC copiato senza ricodifica, altrimenti AAC 320k)</td></tr>
         <tr><td>File temporanei e cache</td><td><code>.work/</code> nella cartella di ReelFX (si può cancellare; quelli vecchi di 24 h si puliscono da soli)</td></tr>
         <tr><td>Log degli errori</td><td><code>.work/reelfx.log</code></td></tr>
         <tr><td>Resoconto della diagnosi</td><td><code>.work/diagnosi.txt</code></td></tr>
@@ -289,10 +291,14 @@
     ['Posizione e allineamento', 'Prova Alto / Centro / Basso e Sinistra / Centro / Destra.', 'Il sottotitolo si sposta di conseguenza.'],
     ['Scala e regolazioni fini', 'Senza selezione muovi Scala e gli slider sotto Posizione/Allineamento; poi seleziona un sottotitolo e muovili di nuovo.', 'Prima cambiano tutti i sottotitoli, poi solo quello selezionato.'],
     ['Timeline', 'Trascina un blocco e poi un suo bordo.', 'Inizio/fine cambiano; il play rispetta i nuovi tempi.'],
-    ['Zoom timeline', 'Muovi lo slider con la lente accanto al tempo (o ⌘ + rotella sulla timeline).', 'La timeline si allarga e scorre; in play segue la testina.'],
+    ['Zoom timeline', 'Muovi lo slider con le lenti, a destra sopra la timeline (o ⌘ + rotella sulla timeline).', 'La timeline si allarga e scorre; in play segue la testina.'],
+    ['Numeri degli slider', 'Clicca il numero a destra di Scala, scrivi 70 e premi Invio; poi in Posizione scrivi 10.', 'Lo slider si sposta sul valore; con Posizione +10 il testo sale (Su è a destra).'],
+    ['Opacità', 'Porta Opacità › Video a 40 e Text a 70.', 'Il video diventa più scuro e i sottotitoli semi-trasparenti, anche nel file esportato.'],
+    ['Shortcut', 'Premi Shortcut in fondo al pannello.', 'Compare "Timeline shortcut: Spazio = play/pausa · …"; ripremendo si chiude.'],
+    ['Anteprima Instagram', 'Ferma il video su un sottotitolo e premi Anteprima; prova Reels e Feed, poi un altro formato (16:9, 4:5).', 'Il fotogramma con il sottotitolo appare dentro una schermata Instagram; Esc o Chiudi la chiude.'],
     ['Annulla', 'Premi ⌘Z dopo una modifica.', 'La modifica viene annullata.'],
     ['Chiusura', 'Premi ⌘Q nella finestra di ReelFX, poi riaprila.', 'Il motore si ferma e riparte da solo; il progetto è ancora lì.'],
-    ['Export', 'Premi Esporta MP4 e tieni Chrome in primo piano.', 'Il file appare in ~/Movies/ReelFX/ e si apre con QuickTime, con audio e sottotitoli.'],
+    ['Export', 'Premi Export .mp4 e tieni la finestra in primo piano.', 'Il file appare in ~/Movies/ReelFX/ e si apre con QuickTime, con audio e sottotitoli.'],
     ['Video muto', 'Carica un video senza audio e prova Ai Analysis.', 'Messaggio chiaro: "Il video non ha una traccia audio: carica la canzone…".'],
     ['Veloce vs Precisa', 'Stessa clip con qualità Veloce, poi con Precisa (Configurazione › Qualità), Ai Analysis su entrambe.', 'Precisa è più lenta ma riconosce più parole, con meno errori su slang e nomi; entrambe finiscono con sottotitoli sincronizzati.'],
     ['Parole ricorrenti', 'Scrivi il nome dell\'artista (o un\'altra parola che ricorre) in "Parole ricorrenti", poi Ai Analysis su una clip in cui la canta.', 'Il nome compare scritto correttamente nei sottotitoli.'],

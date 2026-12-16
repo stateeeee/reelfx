@@ -35,7 +35,7 @@ I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenz
    **Precisione trascrizione** (in Configurazione, accanto ad Auto): scegli **Veloce** (default) o **Precisa** (~3-4 volte più lenta, scarica ~3 GB al primo uso). In **Parole ricorrenti** scrivi nome dell'artista, featuring e slang: Whisper li riconosce meglio.
    Quando correggi una parola sul canvas, ReelFX la ricorda e la applica da sola alle analisi successive (le correzioni si azzerano con **Azzera**).
    Clic sul canvas = seleziona, doppio clic = modifica il testo, trascina i blocchi nella timeline (corpo = sposta, bordi = inizio/fine).
-4. **Esporta MP4**: il file viene salvato in `~/Movies/ReelFX/` (H.264 CRF 16, AAC 320k).
+4. **Export .mp4**: il file viene salvato in `~/Movies/ReelFX/` (H.264 High visivamente lossless, CRF 4; audio AAC copiato o AAC 320k).
 
 ## Note
 - Dati temporanei e cache in `.work/` (cancellabile). Le trascrizioni sono in cache per video+lingua.

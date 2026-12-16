@@ -1,32 +1,64 @@
 // Pannello destro (SPEC §2.4).
 import { deps } from './deps.js';
-import { state, on, emit, selectedBlock, notify, effScale, effOffX, effOffY } from './state.js';
+import { state, on, emit, selectedBlock, effScale, effOffX, effOffY } from './state.js';
 import * as A from './actions.js';
-import { runStart, UserError } from './generate.js';
 import { runExport } from './export.js';
 import { retryServer } from './upload.js';
+import { openPreview } from './preview.js';
 
 const $ = (s) => document.querySelector(s);
 let gridBuilt = false, exportUrl = null;
-const FINE = [['rngScale', 'scale', 50], ['rngPos', 'offY', 0], ['rngAlign', 'offX', 0]];
-
-const errMsg = (e) => (e instanceof UserError ? e.message : 'Errore: ' + (e && e.message ? e.message : e));
+// [slider, campo numerico, chiave, valore iniziale, segno]. Posizione: Giù a sinistra e Su a destra, quindi lo slider
+// (e il numero) valgono -offY (offY > 0 = più in basso nel fotogramma).
+const FINE = [['rngScale', 'valScale', 'scale', 50, 1, 0, 100], ['rngPos', 'valPos', 'offY', 0, -1, -50, 50], ['rngAlign', 'valAlign', 'offX', 0, 1, -50, 50]];
+const OPAC = [['rngOpVideo', 'valOpVideo', 'videoOpacity'], ['rngOpText', 'valOpText', 'textOpacity']];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const fmtFine = (key, v) => (key === 'scale' ? String(Math.round(v)) : (v > 0 ? '+' : '') + (Math.round(v * 10) / 10));
+/** Campo numerico accanto allo slider: clic, scrivi, Invio (o clic fuori) applica; Esc annulla; ↑/↓ = ±1. */
+function numField(inp, apply) {
+  inp.addEventListener('focus', () => inp.select());
+  inp.addEventListener('keydown', (e) => {
+    e.stopPropagation();   // niente scorciatoie della timeline mentre si scrive
+    if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
+    else if (e.key === 'Escape') { e.preventDefault(); inp.dataset.cancel = '1'; inp.blur(); }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      const v = parseFloat(String(inp.value).replace(',', '.'));
+      if (isFinite(v)) { inp.value = String(Math.round((v + (e.key === 'ArrowUp' ? 1 : -1)) * 10) / 10); apply(parseFloat(inp.value)); }
+    }
+  });
+  inp.addEventListener('blur', () => {
+    const cancel = inp.dataset.cancel; delete inp.dataset.cancel;
+    const v = parseFloat(String(inp.value).replace(',', '.').replace(/^\+/, ''));
+    if (!cancel && isFinite(v)) apply(v);
+    refresh();
+  });
+}
 
 export function initPanel() {
   $('#btnClearBlocks').addEventListener('click', () => A.clearBlocks());
   $('#btnRetry').addEventListener('click', () => retryServer());
-  $('#btnStart').addEventListener('click', async () => {
-    try { await runStart(); } catch (e) { notify(errMsg(e), e instanceof UserError ? 'warn' : 'error'); }
+  $('#btnShortcut').addEventListener('click', () => {
+    const box = $('#shortcutBox'); box.hidden = !box.hidden;
+    $('#btnShortcut').setAttribute('aria-expanded', String(!box.hidden));
+    $('#btnShortcut').classList.toggle('on', !box.hidden);
   });
-  $('#btnChange').addEventListener('click', () => A.changeTemplate());
+  $('#btnPreview').addEventListener('click', () => openPreview());
   for (const b of document.querySelectorAll('#segPos button')) b.addEventListener('click', () => A.setPosition(b.dataset.v));
   for (const b of document.querySelectorAll('#segAlign button')) b.addEventListener('click', () => A.setAlign(b.dataset.v));
   $('#btnExport').addEventListener('click', doExport);
   // slider Scala e regolazioni fini (doppio clic = valore iniziale)
-  for (const [id, key, def] of FINE) {
+  for (const [id, vid, key, def, sign, lo, hi] of FINE) {
     const r = $('#' + id);
-    r.addEventListener('input', () => A.setFine(key, parseFloat(r.value)));
+    r.addEventListener('input', () => A.setFine(key, sign * parseFloat(r.value)));
     r.addEventListener('dblclick', () => { r.value = def; A.setFine(key, def); });
+    numField($('#' + vid), (v) => A.setFine(key, sign * clamp(Math.round(v * 10) / 10, lo, hi)));
+  }
+  for (const [id, vid, key] of OPAC) {
+    const r = $('#' + id);
+    r.addEventListener('input', () => A.setOpacity(key, parseFloat(r.value)));
+    r.addEventListener('dblclick', () => { r.value = 100; A.setOpacity(key, 100); });
+    numField($('#' + vid), (v) => A.setOpacity(key, v));
   }
 
   // editor blocco selezionato
@@ -91,7 +123,6 @@ function refresh() {
   // busy
   const bs = $('#autoStatus');
   bs.hidden = !busy; if (busy) { $('#autoLabel').textContent = state.busy.label; const p = $('#autoProg'); if (state.busy.progress == null) p.removeAttribute('value'); else p.value = state.busy.progress; }
-  $('#btnStart').disabled = busy || !state.video;
   // griglia
   if (gridBuilt) for (const c of document.querySelectorAll('#grid .card')) {
     c.classList.toggle('sel', c.dataset.id === state.selectedTemplate);
@@ -102,11 +133,17 @@ function refresh() {
   for (const x of document.querySelectorAll('#segPos button')) x.classList.toggle('on', x.dataset.v === pos);
   for (const x of document.querySelectorAll('#segAlign button')) x.classList.toggle('on', x.dataset.v === al);
   const fine = { scale: b ? effScale(b) : state.scale, offY: b ? effOffY(b) : state.offY, offX: b ? effOffX(b) : state.offX };
-  for (const [id, key] of FINE) {
-    const r = $('#' + id), v = fine[key];
+  for (const [id, vid, key, , sign] of FINE) {
+    const r = $('#' + id), v = sign * fine[key] + 0;   // + 0: niente "-0"
     if (r.value !== String(v)) r.value = v;
-    const out = r.parentElement.querySelector('output');
-    out.textContent = key === 'scale' ? String(Math.round(v)) : (v > 0 ? '+' : '') + (Math.round(v * 10) / 10);
+    const inp = $('#' + vid);
+    if (document.activeElement !== inp) inp.value = fmtFine(key, v);
+  }
+  for (const [id, vid, key] of OPAC) {
+    const r = $('#' + id), v = state[key] ?? 100;
+    if (r.value !== String(v)) r.value = v;
+    const inp = $('#' + vid);
+    if (document.activeElement !== inp) inp.value = String(v);
   }
   $('#scopeHint').textContent = b ? 'Vale solo per il blocco selezionato.' : 'Nessun blocco selezionato: vale per tutti.';
   // editor blocco
@@ -118,10 +155,10 @@ function refresh() {
     const t = deps.engine.getTemplates().find((x) => x.id === b.templateId);
     $('#bTpl').textContent = t ? t.name : '—';
   }
-  $('#btnChange').disabled = !(b && state.selectedTemplate);
-  $('#btnChange').title = b && state.selectedTemplate ? 'Applica il template scelto al blocco selezionato' : 'Seleziona un blocco e un template';
+  $('#btnPreview').disabled = !state.video || !!state.exporting;
+  $('#btnPreview').title = state.video ? 'Anteprima su Instagram del fotogramma fermo sulla timeline' : 'Carica un video';
   const canExp = !!state.video && state.blocks.length > 0 && state.serverOk && state.uploadState === 'ok' && !state.exporting;
   $('#btnExport').disabled = !canExp;
-  $('#btnExport').title = canExp ? '' : (!state.video ? 'Carica un video' : !state.blocks.length ? 'Genera prima i sottotitoli (Start)' : 'Richiede il server e il video caricato');
+  $('#btnExport').title = canExp ? '' : (!state.video ? 'Carica un video' : !state.blocks.length ? 'Genera prima i sottotitoli dalla configurazione' : 'Richiede il server e il video caricato');
 }
 export { refresh };

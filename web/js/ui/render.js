@@ -67,6 +67,19 @@ export function drawOverlay(ctx, fw, fh, t, quality = 'preview') {
     });
   }
 }
+/** Come drawOverlay, ma con l'opacità globale dei sottotitoli (slider Opacità › Text): sotto 100 i blocchi vengono disegnati
+ *  su un livello a parte e poi composti con globalAlpha, così le sovrapposizioni interne al template restano corrette. */
+let layer = null;
+export function drawOverlayOpacity(ctx, fw, fh, t, quality = 'preview') {
+  const a = Math.max(0, Math.min(1, (state.textOpacity ?? 100) / 100));
+  if (a >= 1) return drawOverlay(ctx, fw, fh, t, quality);
+  if (a <= 0 || !activeBlocks(t).length) return;
+  if (!layer || layer.width !== fw || layer.height !== fh) layer = new OffscreenCanvas(fw, fh);
+  const lc = layer.getContext('2d');
+  lc.setTransform(1, 0, 0, 1, 0, 0); lc.globalAlpha = 1; lc.clearRect(0, 0, fw, fh);
+  drawOverlay(lc, fw, fh, t, quality);
+  ctx.save(); ctx.globalAlpha = a; ctx.drawImage(layer, 0, 0); ctx.restore();
+}
 export function bboxOf(b, fw, fh) {
   return safe(b, () => placementOf(b, fw, fh).bbox);
 }

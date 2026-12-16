@@ -1,7 +1,7 @@
 // Export: overlay trasparente per ogni frame alla risoluzione di output, inviato a lotti al server.
 import * as api from '../api.js';
 import { state, setBusy } from './state.js';
-import { drawOverlay } from './render.js';
+import { drawOverlayOpacity } from './render.js';
 
 const BATCH = 8;
 const toBlob = (c) => new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('toBlob fallito'))), 'image/png'));
@@ -14,7 +14,7 @@ export async function runExport(onProgress) {
   if (state.audio && state.audioUpload !== 'ok') throw new Error('Traccia audio non caricata sul server.');
   const fps = v.fps || 30, dur = v.duration, W = state.W, H = state.H;
   const N = Math.max(1, Math.floor(dur * fps + 1e-6));
-  const { job } = await api.exportStart({ id: state.serverId, width: W, height: H, fps, duration: dur });
+  const { job } = await api.exportStart({ id: state.serverId, width: W, height: H, fps, duration: dur, videoOpacity: state.videoOpacity ?? 100 });
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d');
   let emptyBlob = null, batch = [];
@@ -25,7 +25,7 @@ export async function runExport(onProgress) {
     let blob;
     if (has) {
       ctx.clearRect(0, 0, W, H);
-      drawOverlay(ctx, W, H, t, 'final');
+      drawOverlayOpacity(ctx, W, H, t, 'final');
       blob = await toBlob(canvas);
     } else blob = emptyBlob || (ctx.clearRect(0, 0, W, H), emptyBlob = await toBlob(canvas));
     batch.push({ name: `f_${i}.png`, blob });

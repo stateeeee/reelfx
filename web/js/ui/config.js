@@ -53,7 +53,6 @@ export function initConfig(context) {
   // export
   $('#cfgStart').addEventListener('click', () => (state.blocks.length ? ctx.go('editor') : generate(mode)));
   $('#cfgOpenEditor').addEventListener('click', () => (state.blocks.length ? generate(mode) : ctx.go('editor')));
-  $('#cfgToEditor').addEventListener('click', () => ctx.go('editor'));
   on((k) => {
     if (['blocks', 'selection', 'settings', 'video', 'server', 'busy', 'msg', 'text', 'aspect', 'audio'].includes(k)) refresh();
   });
@@ -166,8 +165,7 @@ function refresh() {
     if (document.activeElement !== $('#cfgVocab') && $('#cfgVocab').value !== vs.vocab) $('#cfgVocab').value = vs.vocab;
     const n = Object.keys(vs.corrections).length;
     $('#cfgCorrCount').textContent = String(n); $('#cfgResetCorr').disabled = busy || !n;
-    $('#cfgQualityNote').hidden = vs.quality !== 'precise';
-    $('#cfgQualityNoteTxt').textContent = 'Usa Whisper large-v3 completo e Demucs htdemucs_ft: circa 3-4 volte più lenta' + (state.health && state.health.preciseModel ? '.' : '; la prima volta scarica ~3 GB.'); }
+  }
   const sOk = state.serverOk;
   $('#cfgRunAuto').disabled = busy || !v;   // con il server spento resta cliccabile: lo ricerca e spiega cosa fare
   $('#cfgRunAuto').title = !v ? 'Carica prima un video' : sOk === false ? 'Il motore AI locale non risponde: avvia "Avvia ReelFX.command"' : '';
@@ -191,7 +189,6 @@ function refresh() {
   $('#cfgStart').disabled = L;
   $('#cfgOpenEditor').textContent = has ? 'Rigenera da capo' : 'Apri l\'editor senza generare';
   $('#cfgOpenEditor').disabled = L;
-  $('#cfgToEditor').hidden = !v;
   const h = state.health;
   const miss = sOk && h ? ['ffmpeg', 'demucs', 'whisper'].filter((k) => !h[k]) : [];
   $('#cfgServerLine').textContent = sOk == null ? 'Motore AI locale: verifica…'

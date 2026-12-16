@@ -18,6 +18,8 @@ export const state = {
   align: 'center',
   scale: 50,               // slider Scala 0..100 (50 = dimensione del template)
   offX: 0, offY: 0,        // regolazione fine allineamento/posizione, in % del fotogramma (-50..50)
+  videoOpacity: 100,       // opacità del video 0..100 (sotto: nero), anteprima ed export
+  textOpacity: 100,        // opacità di tutti i sottotitoli 0..100
   language: 'it',
   text: '',
   playing: false,

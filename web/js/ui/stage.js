@@ -1,6 +1,6 @@
 // Canvas: video in cover + sottotitoli, play/pausa, selezione, editing inline.
 import { state, emit, on, getBlock, fmtTime, notify } from './state.js';
-import { activeBlocks, bboxOf, drawOverlay, warmOne } from './render.js';
+import { activeBlocks, bboxOf, drawOverlayOpacity, warmOne } from './render.js';
 import { select, setBlockText, deleteBlock, undo, clearHistory } from './actions.js';
 import { loadProject, saveNow } from './project.js';
 
@@ -111,7 +111,7 @@ export async function loadVideoFile(file) {
     const D = video.duration;
     state.blocks = saved.blocks.filter((b) => b.start < D).map((b) => ({ ...b, end: Math.min(b.end, D) }));
     state.text = saved.text ?? state.text; state.position = saved.position || state.position; state.align = saved.align || state.align;
-    for (const k of ['scale', 'offX', 'offY']) if (typeof saved[k] === 'number') state[k] = saved[k];
+    for (const k of ['scale', 'offX', 'offY', 'videoOpacity', 'textOpacity']) if (typeof saved[k] === 'number') state[k] = saved[k];
     state.language = saved.language || state.language; state.selectedTemplate = saved.selectedTemplate || null;
     notify(`Progetto ripristinato dal salvataggio automatico (${state.blocks.length} blocchi).`, 'ok');
   } else notify(null);
@@ -220,18 +220,32 @@ function closeInline(commit) {
   redraw();
 }
 
-function drawCover() {
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, pw, ph);
+/** Video "cover" su fondo nero, con l'opacità del video (slider Opacità › Video). */
+function drawCover(c = ctx, w = pw, h = ph) {
+  c.fillStyle = '#000'; c.fillRect(0, 0, w, h);
   if (!state.video || video.readyState < 2) return;
   const vw = video.videoWidth, vh = video.videoHeight; if (!vw || !vh) return;
-  const s = Math.max(pw / vw, ph / vh), sw = pw / s, sh = ph / s;
-  ctx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, pw, ph);
+  const a = Math.max(0, Math.min(1, (state.videoOpacity ?? 100) / 100));
+  if (a <= 0) return;
+  const s = Math.max(w / vw, h / vh), sw = w / s, sh = h / s;
+  c.save(); c.globalAlpha = a; c.imageSmoothingQuality = 'high';
+  c.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, w, h);
+  c.restore();
+}
+/** Fotogramma completo (video + sottotitoli, qualità finale) al tempo corrente della timeline, alla risoluzione richiesta. */
+export function renderFrame(W = state.W, H = state.H) {
+  if (!video.paused) video.pause();
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const c = cv.getContext('2d');
+  drawCover(c, W, H);
+  if (state.video) drawOverlayOpacity(c, W, H, curTime(), 'final');
+  return cv;
 }
 function draw() {
   const t = curTime();
   drawCover();
   if (!state.video) return;
-  drawOverlay(ctx, pw, ph, t);
+  drawOverlayOpacity(ctx, pw, ph, t);
   const b = getBlock(state.selectedId);
   if (b && b.templateId && t >= b.start && t < b.end) {
     const bb = bboxOf(b, pw, ph);

@@ -230,13 +230,15 @@ class ExportReq(BaseModel):
     height: int
     fps: float
     duration: float
+    videoOpacity: float = 100.0
 
 
 @app.post("/api/export/start")
 def export_start(req: ExportReq):
     if not re.fullmatch(r"[0-9a-f]{12}", req.id) or pipeline.source_path(req.id) is None:
         raise HTTPException(404, "Video non trovato: ricaricalo")
-    if not (16 <= req.width <= 4096 and 16 <= req.height <= 4096 and 1 <= req.fps <= 120 and req.duration > 0):
+    if not (16 <= req.width <= 4096 and 16 <= req.height <= 4096 and 1 <= req.fps <= 120 and req.duration > 0
+            and 0 <= req.videoOpacity <= 100):
         raise HTTPException(400, "Parametri export non validi")
     jid = _new_job("export", params=req.model_dump(), received=0)
     export_mod.frames_dir(jid).mkdir(parents=True, exist_ok=True)
