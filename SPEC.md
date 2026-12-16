@@ -11,7 +11,8 @@ Tutti i percorsi qui sono relativi a `reel-app/`.
 reel-app/
   SPEC.md
   server/app.py          FastAPI: serve web/ come statico + API /api/*   (porta 8765)
-  server/pipeline.py     ffmpeg → Demucs (voce) → mlx-whisper (parole con timestamp)
+  server/pipeline.py     ffmpeg → Demucs (voce) → mlx-whisper su voce e mix (parole con timestamp, §9)
+  server/transcript.py   funzioni pure per la trascrizione: prompt per Whisper, filtro anti-allucinazioni, punteggio voce/mix
   server/export.py       frame overlay PNG + video sorgente → ffmpeg → MP4
   web/index.html         UI (ES modules nativi, NESSUN build step, nessun framework, nessun CDN)
   web/css/app.css
@@ -181,10 +182,17 @@ Allineamento: Sinistra/Destra → bbox a margine 6%; inoltre ogni layer viene tr
 
 ## 9. API server (porta 8765, stesso origin dell'app)
 
-- `GET /api/health` → `{ok, demucs, whisper, ffmpeg, whisperModel, demucsModel, busy}`
+- `GET /api/health` → `{ok, demucs, whisper, ffmpeg, whisperModel, preciseModel, demucsModel, busy}`
 - `POST /api/upload` (multipart `file`) → `{id, duration, fps, width, height, hasAudio}`
-- `POST /api/transcribe {id, language: "it"|"auto"|"en"}` → `{job}`; `GET /api/jobs/{job}` → `{status: queued|running|done|error, stage, progress 0..1, result?, error?}`;
-  result = `{ words: [{word, start, end, prob}], text, language }` (cache per id+language)
+- `POST /api/transcribe {id, language: "it"|"auto"|"en", lyrics?: string, vocab?: string[], quality?: "fast"|"precise"}` → `{job}`; `GET /api/jobs/{job}` → `{status: queued|running|done|error, stage, progress 0..1, result?, error?}`;
+  result = `{ words: [{word, start, end, prob}], text, language, vocalsSeparated, quality, scores: {vocals, mix, added}, timings, warning? }`
+  (cache in `.work/cache/<id>_<lingua>_<hash>.json`, hash di versione pipeline + qualità + prompt; i risultati vuoti non vanno in cache)
+  - `lyrics` = testo scritto dall'utente (modalità Start), `vocab` = parole ricorrenti + correzioni apprese (`web/js/layout/corrections.js`).
+  - Prompt iniziale per Whisper (`transcript.build_prompt`): genere trap/rap + `vocab` + `lyrics` in coda (massimo 700 caratteri).
+  - Audio per Whisper (`prepare_for_whisper`): mono 16 kHz, passa-alto 70 Hz, loudnorm, 0.5 s di silenzio ai bordi; i timestamp vengono riallineati (sottratto il padding).
+  - Whisper gira sia sulla voce separata sia sul mix. Vince la trascrizione con punteggio (somma delle probabilità) più alto, con preferenza alla voce (x1.15); le parole sicure dell'altra (prob ≥ 0.6) riempiono i buchi ≥ 0.8 s.
+  - Filtro anti-allucinazioni (`transcript.clean`): frasi fantasma ("Sottotitoli creati dalla comunità Amara.org", "Grazie per la visione"…), segmenti di silenzio, eco del vocabolario, loop di parole schiacciate, parole oltre la durata. Le rimozioni finiscono in `.work/reelfx.log`.
+  - `quality`: `fast` (default) = whisper-large-v3-turbo + htdemucs; `precise` = whisper-large-v3-mlx + htdemucs_ft (~3-4 volte più lenta, ~3 GB al primo uso).
 - `POST /api/export/start {id, width, height, fps, duration}` → `{job}`
 - `POST /api/export/{job}/frames` (multipart: più file `f_<indice>.png`, overlay trasparenti a risoluzione di output)
 - `POST /api/export/{job}/finish` → `{job}` (ffmpeg: video sorgente scalato/ritagliato in *cover* + overlay PNG + audio originale → H.264 CRF 16, yuv420p, AAC 320k, +faststart)

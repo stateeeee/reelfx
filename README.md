@@ -32,6 +32,8 @@ I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenz
 2. Premi **Crea Reel**. Nella pagina di configurazione (scorri verso il basso) scegli 16:9 o 9:16, trascina o scegli il video, controlla che il "Motore AI locale" sia tutto verde, scrivi il testo (o scegli Auto) e premi **Start**: si apre l'editor.
    Puoi sempre tornare indietro (pulsante "Configurazione" o Indietro del browser), alla Home, rimuovere il video, eliminare i sottotitoli e annullare (⌘Z).
 3. **Auto**: separa la voce, trascrive e crea subito i sottotitoli (30 s di audio = ~2 min su CPU). Oppure scrivi tu il testo (le virgole separano i blocchi) e premi **Start**: i blocchi vengono allineati all'audio (parole sbagliate tollerate); se il testo non assomiglia a ciò che Whisper sente, i blocchi vengono distribuiti in modo uniforme.
+   **Precisione trascrizione** (in Configurazione, accanto ad Auto): scegli **Veloce** (default) o **Precisa** (~3-4 volte più lenta, scarica ~3 GB al primo uso). In **Parole ricorrenti** scrivi nome dell'artista, featuring e slang: Whisper li riconosce meglio.
+   Quando correggi una parola sul canvas, ReelFX la ricorda e la applica da sola alle analisi successive (le correzioni si azzerano con **Azzera**).
    Clic sul canvas = seleziona, doppio clic = modifica il testo, trascina i blocchi nella timeline (corpo = sposta, bordi = inizio/fine).
 4. **Esporta MP4**: il file viene salvato in `~/Movies/ReelFX/` (H.264 CRF 16, AAC 320k).
 
@@ -39,7 +41,7 @@ I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenz
 - Dati temporanei e cache in `.work/` (cancellabile). Le trascrizioni sono in cache per video+lingua.
 - Con After Effects aperto (8 GB di RAM) evita altri lavori pesanti durante Auto/Export.
 - Demucs gira su CPU (MPS non supportato da htdemucs con torch 2.5.1).
-- Ai Analysis si ripara da sola: se Demucs fallisce trascrive l'audio originale; se sulla voce separata Whisper non sente nulla riprova sul mix; con il modello già scaricato lavora offline; se il server viene riavviato (anche durante l'analisi) la pagina ricarica il video e riparte. Gli errori finiscono in `.work/reelfx.log`.
+- Ai Analysis si ripara da sola: se Demucs fallisce trascrive l'audio originale; Whisper lavora sia sulla voce separata sia sul mix e tiene la trascrizione più sicura, riempiendone i buchi con le parole chiare dell'altra; le frasi fantasma tipiche dei silenzi ("Grazie per la visione"…) vengono scartate; con il modello già scaricato lavora offline; se il server viene riavviato (anche durante l'analisi) la pagina ricarica il video e riparte. Gli errori finiscono in `.work/reelfx.log`.
 
 ## Test
 - Layout (funzioni pure): `node --test "web/js/layout/test/*.test.mjs"`

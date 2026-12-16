@@ -38,7 +38,7 @@ export function uploadAudio(id, file) {
   return post(`/api/upload/${id}/audio`, fd);
 }
 export const deleteAudio = (id) => fetch(`${BASE}/api/upload/${id}/audio`, { method: 'DELETE' }).then(parse);
-export const transcribe = (id, language) => post('/api/transcribe', { id, language });
+export const transcribe = (id, language, extra = {}) => post('/api/transcribe', { id, language, ...extra });
 export const getJob = (job) => fetch(BASE + '/api/jobs/' + job, { cache: 'no-store' }).then(parse);
 
 /** Interroga il job finché done/error. onProgress({stage, progress, status}).

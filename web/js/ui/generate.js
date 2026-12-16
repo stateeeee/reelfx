@@ -3,6 +3,8 @@ import { deps } from './deps.js';
 import { state, setBusy, notify } from './state.js';
 import * as api from '../api.js';
 import { newId, newSeed, setBlocks, syncText, checkpoint } from './actions.js';
+import * as vocab from './vocab.js';
+import { applyCorrections } from '../layout/corrections.js';
 import { checkServer, startUpload, syncAudio } from './upload.js';
 
 export class UserError extends Error {}
@@ -46,16 +48,16 @@ async function awaitUpload(force = false) {
   if (state.audio && state.audioUpload !== 'ok') throw new Error('traccia audio non caricata sul motore AI');
 }
 
-async function transcribeOnce() {
+async function transcribeOnce(lyrics) {
   setBusy({ label: 'Carico il video…', progress: 0 });
-  const { job } = await api.transcribe(state.serverId, state.language);
+  const { job } = await api.transcribe(state.serverId, state.language, vocab.transcribeExtras(lyrics));
   return api.pollJob(job, (j) => setBusy({ label: stageLabel(j), progress: typeof j.progress === 'number' ? j.progress : null }));
 }
 
 /** Trascrizione con ripresa automatica: se il server è stato riavviato (video o job persi) ricarica e riprova una volta. */
-async function runTranscribe() {
+async function runTranscribe(lyrics = '') {
   await awaitUpload();
-  try { return await transcribeOnce(); }
+  try { return await transcribeOnce(lyrics); }
   catch (e) {
     const lostVideo = /Video non trovato/i.test(e.message), lostJob = e.code === 'job-lost';
     if (e instanceof TypeError && !(await checkServer())) {   // fetch fallita: server chiuso nel frattempo
@@ -64,7 +66,7 @@ async function runTranscribe() {
     if (!lostVideo && !lostJob && !(e instanceof TypeError)) throw e;
     await checkServer();
     await awaitUpload(lostVideo);
-    return transcribeOnce();
+    return transcribeOnce(lyrics);
   }
 }
 
@@ -90,7 +92,7 @@ export async function runStart() {
   try {
     if (await ensureServer()) {
       try {
-        const res = await runTranscribe();
+        const res = await runTranscribe(state.text);
         const words = cleanWords(res && res.words);
         if (words.length) {
           blocks = layout.alignBlocks(texts, words, D);
@@ -115,8 +117,8 @@ export async function runAuto() {
     if (!(await ensureServer())) {
       throw new UserError('Il motore AI locale non risponde: fai doppio clic su "Avvia ReelFX.command" (lascia aperta la finestra del Terminale). ReelFX se ne accorge da solo: poi premi di nuovo Start.');
     }
-    res = await runTranscribe();
-    const words = cleanWords(res.words).map((w) => ({ ...w, word: String(w.word).replace(/[,;]+/g, '').trim() })).filter((w) => w.word);
+    res = await runTranscribe('');
+    const words = applyCorrections(cleanWords(res.words), vocab.get().corrections).map((w) => ({ ...w, word: String(w.word).replace(/[,;]+/g, '').trim() })).filter((w) => w.word);
     if (!words.length) {
       throw new UserError('Nessuna parola riconosciuta nell\'audio (es. ritornello molto effettato o solo beat). Passa a "Manual", scrivi il testo e premi Start: le frasi verranno allineate all\'audio.');
     }

@@ -7,7 +7,12 @@ Robustezza ("Ai Analysis" deve funzionare sempre):
   timeout si trascrive l'audio originale;
 - Whisper usa il modello in cache senza rete (HF_HUB_OFFLINE) e, se serve, riprova con la rete;
   se sulla voce separata fallisce o trova pochissime parole riprova sul mix originale;
-- i risultati vuoti non vanno in cache (un nuovo tentativo riparte da capo)."""
+- i risultati vuoti non vanno in cache (un nuovo tentativo riparte da capo).
+
+Precisione: prompt iniziale (genere + vocabolario + testo dell'utente), audio preparato per Whisper
+(mono 16 kHz, passa-alto, loudnorm, silenzio ai bordi), filtro anti-allucinazioni (transcript.py),
+Whisper su voce separata E mix con scelta per confidenza e riempimento dei buchi; modalità "precise"
+con whisper-large-v3 completo e htdemucs_ft."""
 import json
 import os
 import re
@@ -17,13 +22,22 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from common import CACHE, FFMPEG, PY, UPLOADS, WHISPER_REPO, log, probe_audio
+import hashlib
+
+import transcript as tx
+from common import CACHE, FFMPEG, PY, UPLOADS, WHISPER_REPO, WHISPER_REPO_PRECISE, log, probe_audio
 
 HERE = Path(__file__).resolve().parent
 PCT = re.compile(r"(\d{1,3})%\|")
 
 ProgressCb = Callable[[str, float], None]
 MIN_WORDS = 3   # sotto questa soglia la trascrizione della sola voce si considera fallita
+PAD = 0.5       # secondi di silenzio aggiunti ai bordi: le clip tagliate a metà parola confondono Whisper
+PIPELINE_VERSION = 2   # cambia la chiave della cache quando cambia la logica
+QUALITY = {   # "fast" = default; "precise" = modelli più grandi (più lenti, ~3 GB in più da scaricare)
+    "fast": {"whisper": WHISPER_REPO, "demucs": "htdemucs", "demucs_x": 12},
+    "precise": {"whisper": WHISPER_REPO_PRECISE, "demucs": "htdemucs_ft", "demucs_x": 48},
+}
 
 
 def source_path(upload_id: str) -> Optional[Path]:
@@ -109,16 +123,18 @@ def _audio_seconds(p: Path) -> float:
         return 60.0
 
 
-def separate_vocals(wav: Path, outdir: Path, on_pct: Callable[[float], None]) -> tuple[Optional[Path], str, str]:
+def separate_vocals(wav: Path, outdir: Path, on_pct: Callable[[float], None],
+                    model: str = "htdemucs", x: float = 12) -> tuple[Optional[Path], str, str]:
     """Ritorna (vocals.wav | None, device usato, nota d'errore). Solo CPU: htdemucs su MPS (torch 2.5.1)
     fallisce sempre (conv1d > 65536 canali) e il tentativo costa tempo e RAM."""
-    voc = outdir / "htdemucs" / "vocals.wav"
+    voc = outdir / model / "vocals.wav"
     voc.unlink(missing_ok=True)
     secs = _audio_seconds(wav)
-    cmd = [PY, "-m", "demucs.separate", "-n", "htdemucs", "--two-stems=vocals", "-d", "cpu",
+    cmd = [PY, "-m", "demucs.separate", "-n", model, "--two-stems=vocals", "-d", "cpu",
            "-o", str(outdir), "--filename", "{stem}.{ext}", str(wav)]
     # M1 su CPU: ~2-4x la durata; margine ampio (e download dei pesi al primo uso)
-    rc, tail = _run(cmd, on_pct=on_pct, timeout=max(600, secs * 12))
+    # (htdemucs_ft = 4 modelli: ~4x)
+    rc, tail = _run(cmd, on_pct=on_pct, timeout=max(600 if x <= 12 else 1800, secs * x))
     if rc == 0 and voc.exists() and voc.stat().st_size > 1000:
         return voc, "cpu", ""
     voc.unlink(missing_ok=True)
@@ -126,7 +142,7 @@ def separate_vocals(wav: Path, outdir: Path, on_pct: Callable[[float], None]) ->
     return None, "", _last_line(tail) or f"rc={rc}"
 
 
-def whisper_cached() -> bool:
+def whisper_cached(repo: str = WHISPER_REPO) -> bool:
     """True se il modello Whisper (config + pesi) è già nella cache di Hugging Face."""
     try:
         from huggingface_hub import try_to_load_from_cache
@@ -135,7 +151,7 @@ def whisper_cached() -> bool:
 
     def has(name):
         try:
-            return isinstance(try_to_load_from_cache(WHISPER_REPO, name), str)
+            return isinstance(try_to_load_from_cache(repo, name), str)
         except Exception:
             return False
     return has("config.json") and (has("weights.safetensors") or has("weights.npz"))
@@ -152,7 +168,8 @@ def demucs_cached() -> bool:
         return False
 
 
-def whisper(audio: Path, language: str, out_json: Path, on_pct: Callable[[float], None]) -> dict:
+def whisper(audio: Path, language: str, out_json: Path, on_pct: Callable[[float], None],
+            repo: str = WHISPER_REPO, opts: Optional[dict] = None) -> dict:
     """Trascrive in un sottoprocesso. Con il modello già scaricato gira offline (niente attese o errori di rete);
     se offline fallisce (modello incompleto) riprova scaricandolo."""
     best = [0.0]
@@ -161,15 +178,19 @@ def whisper(audio: Path, language: str, out_json: Path, on_pct: Callable[[float]
         best[0] = max(best[0], p)
         on_pct(best[0])
     secs = _audio_seconds(audio)
-    cmd = [PY, str(HERE / "whisper_worker.py"), str(audio), str(out_json), language, WHISPER_REPO]
-    attempts = (True, False) if whisper_cached() else (False,)
+    cmd = [PY, str(HERE / "whisper_worker.py"), str(audio), str(out_json), language, repo]
+    if opts:
+        opts_f = out_json.with_suffix(".opts.json")
+        opts_f.write_text(json.dumps(opts, ensure_ascii=False), encoding="utf-8")
+        cmd.append(str(opts_f))
+    attempts = (True, False) if whisper_cached(repo) else (False,)
     errors = []
     for offline in attempts:
         out_json.unlink(missing_ok=True)
         env = dict(os.environ, TOKENIZERS_PARALLELISM="false")
         if offline:
             env["HF_HUB_OFFLINE"] = "1"
-        # il primo uso scarica ~1.6 GB: timeout ampio quando serve la rete
+        # il primo uso scarica ~1.6 GB (~3 GB in modalità Precisa): timeout ampio quando serve la rete
         rc, tail = _run(cmd, env=env, on_pct=mono, timeout=max(900, secs * 8) if offline else max(3600, secs * 8))
         if rc == 0 and out_json.exists():
             return json.loads(out_json.read_text(encoding="utf-8"))
@@ -186,8 +207,51 @@ def _good(words: list) -> int:
     return sum(1 for w in words if re.search(r"\w", str(w.get("word", ""))))
 
 
-def transcribe(upload_id: str, language: str, progress: ProgressCb) -> dict:
-    cache_f = CACHE / f"{upload_id}_{language}.json"
+def prepare_for_whisper(src: Path, dst: Path, pad: float = PAD) -> Path:
+    """Audio pensato per Whisper: mono 16 kHz, passa-alto (via rombo/808), volume normalizzato (adlib e
+    strofe sussurrate non si perdono) e `pad` secondi di silenzio in testa e in coda. Se ffmpeg fallisce
+    si usa l'audio originale (pad 0: il chiamante lo verifica con .exists())."""
+    if dst.exists() and dst.stat().st_size > 1000:
+        return dst
+    ms = int(pad * 1000)
+    af = f"highpass=f=70,loudnorm=I=-16:TP=-1.5:LRA=11,adelay={ms}:all=1,apad=pad_dur={pad}"
+    tmp = dst.with_name(dst.stem + ".part.wav")
+    r = subprocess.run([FFMPEG, "-y", "-v", "error", "-i", str(src), "-af", af, "-ac", "1", "-ar", "16000",
+                        "-c:a", "pcm_s16le", str(tmp)], capture_output=True, text=True)
+    if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size < 1000:
+        tmp.unlink(missing_ok=True)
+        log(f"Preparazione audio per Whisper non riuscita ({src}): {r.stderr.strip()[-300:]}")
+        raise RuntimeError("preparazione audio non riuscita")
+    tmp.replace(dst)
+    return dst
+
+
+def _whisper_clean(audio: Path, language: str, out_json: Path, on_pct, repo: str, prompt: str,
+                   duration: float, vocab_text: str) -> tuple[dict, list, list]:
+    """Whisper su audio preparato (con fallback sull'audio grezzo) + filtro anti-allucinazioni.
+    Ritorna (risultato grezzo, parole pulite, rimozioni)."""
+    opts = {"prompt": prompt, "hallucination_silence_threshold": 2.0}
+    try:
+        prepared = prepare_for_whisper(audio, audio.with_name(audio.stem + ".w16k.wav"))
+        opts["pad"] = PAD
+    except RuntimeError:
+        prepared = audio
+    res = whisper(prepared, language, out_json, on_pct, repo=repo, opts=opts)
+    words, removed = tx.clean(res, duration, vocab_text)
+    if removed:
+        log(f"Filtro allucinazioni ({audio.name}): " + " | ".join(removed))
+    return res, words, removed
+
+
+def transcribe(upload_id: str, language: str, progress: ProgressCb, lyrics: str = "",
+               vocab: Optional[list] = None, quality: str = "fast") -> dict:
+    """lyrics = testo scritto dall'utente (modalità Start: guida Whisper); vocab = parole/nomi ricorrenti
+    dell'utente; quality = "fast" | "precise"."""
+    q = QUALITY.get(quality, QUALITY["fast"])
+    prompt = tx.build_prompt(language, lyrics, vocab or [])
+    vocab_text = tx.vocab_line(vocab or [])
+    key = hashlib.sha1(json.dumps([PIPELINE_VERSION, quality, prompt], ensure_ascii=False).encode()).hexdigest()[:10]
+    cache_f = CACHE / f"{upload_id}_{language}_{key}.json"
     if cache_f.exists():
         try:
             data = json.loads(cache_f.read_text(encoding="utf-8"))
@@ -208,59 +272,73 @@ def transcribe(upload_id: str, language: str, progress: ProgressCb) -> dict:
     wav = d / "audio.wav"
     if not wav.exists():
         extract_wav(ext_audio_path(upload_id) or src, wav)
+    duration = _audio_seconds(wav)
     timings["audio_s"] = round(time.time() - t0, 1)
     progress("Estrazione audio", 0.04)
 
     # Demucs (riusa le voci già separate se presenti)
     t0 = time.time()
-    voc: Optional[Path] = d / "demucs" / "htdemucs" / "vocals.wav"
+    voc: Optional[Path] = d / "demucs" / q["demucs"] / "vocals.wav"
     device = None
     if voc.exists() and voc.stat().st_size > 1000:
         device = "cache"
     else:
-        progress("Separazione voce (Demucs)", 0.04)
+        stage = "Separazione voce (Demucs" + (" precisa)" if quality == "precise" else ")")
+        progress(stage, 0.04)
         best = [0.0]
 
         def dem(p):  # download dei pesi + separazione: barre sovrapposte, progresso monotono
             best[0] = max(best[0], p)
-            progress("Separazione voce (Demucs)", 0.04 + 0.51 * best[0])
-        voc, device, err = separate_vocals(wav, d / "demucs", dem)
+            progress(stage, 0.04 + 0.46 * best[0])
+        voc, device, err = separate_vocals(wav, d / "demucs", dem, q["demucs"], q["demucs_x"])
         if voc is None:
             warnings.append("Separazione della voce non riuscita, trascritto l'audio originale (" + err + ")")
     timings["demucs_s"] = round(time.time() - t0, 1)
 
+    # Whisper sulla voce separata E sul mix: si tiene la trascrizione più sicura e si riempiono i suoi buchi
+    # con le parole sicure dell'altra (adlib coperti dal beat o tagliati da Demucs).
     t0 = time.time()
-    res = None
-    used_vocals = False
+    tag = f"{language}_{quality}_{key}"
+    voc_words = mix_words = None
+    errors = []
     if voc is not None:
-        progress("Trascrizione (Whisper)", 0.55)
+        progress("Trascrizione voce (Whisper)", 0.5)
         try:
-            res = whisper(voc, language, d / f"whisper_{language}.json",
-                          lambda p: progress("Trascrizione (Whisper)", 0.55 + 0.3 * p))
-            used_vocals = True
+            _, voc_words, _ = _whisper_clean(voc, language, d / f"whisper_{tag}.json",
+                                             lambda p: progress("Trascrizione voce (Whisper)", 0.5 + 0.25 * p),
+                                             q["whisper"], prompt, duration, vocab_text)
         except Exception as e:  # noqa
             log(f"Whisper sulla voce fallito: {e}")
-    if res is None or _good(res.get("words", [])) < MIN_WORDS:
-        # fallback: mix originale (la voce separata a volte è vuota o troppo effettata)
-        base = 0.85 if voc is not None else 0.55
-        stage = "Trascrizione (Whisper) sull'audio originale"
-        progress(stage, base)
-        try:
-            res2 = whisper(wav, language, d / f"whisper_{language}_mix.json",
-                           lambda p: progress(stage, base + (0.99 - base) * p))
-            if res is None or _good(res2.get("words", [])) > _good(res.get("words", [])):
-                res, used_vocals = res2, False
-        except Exception:
-            if res is None:
-                raise
+            errors.append(str(e))
+    base = 0.75 if voc is not None else 0.5
+    stage = "Trascrizione mix (Whisper)" if voc is not None else "Trascrizione (Whisper)"
+    progress(stage, base)
+    try:
+        _, mix_words, _ = _whisper_clean(wav, language, d / f"whisper_{tag}_mix.json",
+                                         lambda p: progress(stage, base + (0.99 - base) * p),
+                                         q["whisper"], prompt, duration, vocab_text)
+    except Exception as e:  # noqa
+        log(f"Whisper sul mix fallito: {e}")
+        errors.append(str(e))
+    if voc_words is None and mix_words is None:
+        raise RuntimeError(errors[-1] if errors else "Trascrizione (Whisper) non riuscita")
     timings["whisper_s"] = round(time.time() - t0, 1)
 
+    sv, sm = tx.score(voc_words or []), tx.score(mix_words or [])
+    # a parità la voce separata vince (timestamp più precisi senza il beat)
+    use_vocals = voc_words is not None and _good(voc_words) >= MIN_WORDS and sv * 1.15 >= sm
+    primary, secondary = (voc_words, mix_words) if use_vocals else (mix_words, voc_words)
+    words = tx.fill_gaps(primary or [], secondary or [])
+    added = len(words) - len(primary or [])
+
     result = {
-        "words": res.get("words", []),
-        "text": res.get("text", ""),
-        "language": res.get("language") or language,
-        "vocalsSeparated": used_vocals,
+        "words": words,
+        "text": " ".join(w["word"] for w in words),
+        "language": language,
+        "vocalsSeparated": use_vocals,
         "demucsDevice": device,
+        "quality": quality,
+        "scores": {"vocals": round(sv, 2), "mix": round(sm, 2), "added": added},
         "timings": timings,
     }
     if warnings:

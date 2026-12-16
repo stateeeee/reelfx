@@ -8,6 +8,7 @@ import { openPicker, unloadVideo } from './stage.js';
 import { ASPECTS, aspectSize, ratioSvg } from './aspects.js';
 import { setAudioFile, removeAudio, drawWave } from './audio.js';
 import { extractScriptText } from './import-script.js';
+import * as vocab from './vocab.js';
 
 const $ = (s) => document.querySelector(s);
 const MODE_KEY = 'reelfx:mode';
@@ -41,6 +42,9 @@ export function initConfig(context) {
   for (const b of document.querySelectorAll('#cfgMode [data-mode]')) b.addEventListener('click', () => { mode = b.dataset.mode; try { localStorage.setItem(MODE_KEY, mode); } catch (_) { /* */ } refresh(); });
   $('#cfgTxt').addEventListener('input', (e) => { A.setText(e.target.value); renderChips(); });
   $('#cfgLang').addEventListener('change', (e) => A.setLanguage(e.target.value));
+  $('#cfgQuality').addEventListener('change', (e) => { vocab.set({ quality: e.target.value }); refresh(); });
+  $('#cfgVocab').addEventListener('input', (e) => vocab.set({ vocab: e.target.value }));
+  $('#cfgResetCorr').addEventListener('click', () => { vocab.resetCorrections(); refresh(); });
   $('#cfgClearText').addEventListener('click', () => { A.setText(''); $('#cfgTxt').value = ''; renderChips(); $('#cfgTxt').focus(); });
   const txtIn = $('#txtFileInput');
   $('#cfgImport').addEventListener('click', () => txtIn.click());
@@ -157,6 +161,13 @@ function refresh() {
   if (document.activeElement !== $('#cfgTxt') && $('#cfgTxt').value !== state.text) $('#cfgTxt').value = state.text;
   renderChips();
   if (document.activeElement !== $('#cfgLang')) $('#cfgLang').value = state.language;
+  { const vs = vocab.get();
+    if (document.activeElement !== $('#cfgQuality')) $('#cfgQuality').value = vs.quality;
+    if (document.activeElement !== $('#cfgVocab') && $('#cfgVocab').value !== vs.vocab) $('#cfgVocab').value = vs.vocab;
+    const n = Object.keys(vs.corrections).length;
+    $('#cfgCorrCount').textContent = String(n); $('#cfgResetCorr').disabled = busy || !n;
+    $('#cfgQualityNote').hidden = vs.quality !== 'precise';
+    $('#cfgQualityNoteTxt').textContent = 'Usa Whisper large-v3 completo e Demucs htdemucs_ft: circa 3-4 volte più lenta' + (state.health && state.health.preciseModel ? '.' : '; la prima volta scarica ~3 GB.'); }
   const sOk = state.serverOk;
   $('#cfgRunAuto').disabled = busy || !v;   // con il server spento resta cliccabile: lo ricerca e spiega cosa fare
   $('#cfgRunAuto').title = !v ? 'Carica prima un video' : sOk === false ? 'Il motore AI locale non risponde: avvia "Avvia ReelFX.command"' : '';

@@ -131,13 +131,25 @@
         <div class="phrases-chips" id="cfgChips"></div>
       </div>
       <div id="cfgAuto" style="display: flex; flex-direction: column; gap: 14px;" hidden>
-        <div class="info-glass-box"><strong>Ai Analysis (Demucs + Whisper):</strong> separa la voce dal beat, trascrive parola per parola e crea i sottotitoli con template casuali. Usa la traccia audio caricata, oppure l'audio del video. 30 s di audio ≈ 2 minuti sul Mac.</div>
+        <div class="info-glass-box"><strong>Ai Analysis (Demucs + Whisper):</strong> separa la voce dal beat, trascrive parola per parola e crea i sottotitoli con template casuali. Usa la traccia audio caricata, oppure l'audio del video. 30 s di audio ≈ 2 minuti sul Mac (modalità Veloce).</div>
         <div class="helper-row">
           <label class="lang-label">Lingua del parlato
             <select id="cfgLang" class="select-glass"><option value="it">Italiano</option><option value="auto">Auto</option><option value="en">English</option></select>
           </label>
           <button type="button" class="btn-primary-glass" id="cfgRunAuto">Start</button>
         </div>
+      </div>
+      <div id="cfgPrecision" style="display: flex; flex-direction: column; gap: 10px;">
+        <div class="info-glass-box"><strong>Precisione trascrizione:</strong> quando correggi una parola sul canvas, ReelFX se la ricorda e la corregge da solo le volte successive.</div>
+        <div class="helper-row">
+          <label class="lang-label">Qualità
+            <select id="cfgQuality" class="select-glass"><option value="fast">Veloce</option><option value="precise">Precisa – più lenta</option></select>
+          </label>
+        </div>
+        <div id="cfgQualityNote" class="helper-row" hidden><span id="cfgQualityNoteTxt"></span></div>
+        <span class="lang-label">Parole ricorrenti (nomi, slang)</span>
+        <textarea id="cfgVocab" class="lyrics-textarea" rows="3" style="min-height: 72px; height: 72px;" spellcheck="false" placeholder="Nomi e slang che ricorrono: nome dell'artista, featuring, parole inventate… separati da virgola"></textarea>
+        <div class="helper-row"><span>Correzioni imparate: <strong id="cfgCorrCount">0</strong></span><button type="button" class="btn-glass" id="cfgResetCorr">Azzera</button></div>
       </div>
       <div id="cfgBusy" hidden style="display: flex; flex-direction: column; gap: 8px;">
         <div class="helper-row"><span id="cfgBusyLabel">…</span><strong id="cfgBusyPct"></strong></div>
