@@ -1,4 +1,4 @@
-"""Pipeline Auto: ffmpeg -> Demucs (voce) -> mlx-whisper (parole con timestamp).
+"""Pipeline Auto: ffmpeg -> Demucs (voce) -> mlx-whisper su Mac / faster-whisper su Windows (parole con timestamp).
 Demucs e Whisper girano in sottoprocessi separati per liberare la RAM (8 GB).
 
 Robustezza ("Ai Analysis" deve funzionare sempre):
@@ -154,7 +154,7 @@ def whisper_cached(repo: str = WHISPER_REPO) -> bool:
             return isinstance(try_to_load_from_cache(repo, name), str)
         except Exception:
             return False
-    return has("config.json") and (has("weights.safetensors") or has("weights.npz"))
+    return has("config.json") and (has("model.bin") or has("weights.safetensors") or has("weights.npz"))
 
 
 def demucs_cached() -> bool:

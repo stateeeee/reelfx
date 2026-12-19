@@ -103,7 +103,8 @@ def health():
             return False
     with JOBS_LOCK:
         running = sum(1 for j in JOBS.values() if j["status"] == "running")
-    return {"ok": True, "demucs": has("demucs"), "whisper": has("mlx_whisper"),
+    return {"ok": True, "demucs": has("demucs"), "whisper": has("faster_whisper" if common.IS_WIN else "mlx_whisper"),
+            "version": common.app_version(),
             "whisperModel": pipeline.whisper_cached(), "demucsModel": pipeline.demucs_cached(),
             "preciseModel": pipeline.whisper_cached(common.WHISPER_REPO_PRECISE),
             "busy": QUEUE.qsize() + running,
@@ -178,7 +179,7 @@ async def upload_audio(uid: str, file: UploadFile = File(...)):
         dst.unlink(missing_ok=True)
         raise HTTPException(400, "File audio non valido")
     _drop_ext_audio(uid, d)
-    dst.rename(d / f"extaudio{ext}")
+    dst.replace(d / f"extaudio{ext}")
     return {"ok": True, "duration": info["duration"]}
 
 

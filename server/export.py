@@ -7,6 +7,7 @@ viene copiato senza ricodifica; gli altri formati diventano AAC 320 kb/s.
 """
 import json
 import re
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -94,7 +95,13 @@ def _run_export(job: str, params: dict, orig_name: str, progress) -> Path:
     n = 0
     for _, p in files:
         link = seq / f"o_{n:06d}.png"
-        link.symlink_to(p)
+        try:
+            link.symlink_to(p)
+        except OSError:   # Windows senza privilegi per i symlink: hard link, altrimenti copia
+            try:
+                os.link(p, link)
+            except OSError:
+                shutil.copyfile(p, link)
         n += 1
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     base = f"{safe_name(Path(orig_name).stem)}_reel_{W}x{H}"

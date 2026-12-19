@@ -5,6 +5,8 @@
 #
 # Scaricando con curl macOS non mette il blocco "app scaricata da internet" (quarantena), quindi
 # ReelFX.app si apre senza passare dalle Impostazioni di sistema. Cartella: ~/ReelFX (o $REELFX_DIR).
+# Dopo la prima installazione ReelFX controlla da solo gli aggiornamenti a ogni avvio (server/update.py);
+# questo comando serve per la prima volta o per forzare un ripristino.
 # Se ReelFX è già installato aggiorna i file e tiene ambiente Python, modelli e progetti.
 set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -51,6 +53,7 @@ say "Installo le librerie (qualche minuto)…"
 say "Scarico i modelli AI se mancano…"
 (cd server && ../.venv/bin/python prefetch.py)
 mkdir -p .work "$HOME/Movies/ReelFX"
+.venv/bin/python server/update.py --mark || true   # da qui ReelFX si aggiorna da solo a ogni avvio
 
 # 6) ReelFX tra le Applicazioni (la copia lancia l'app di $DEST, che gli aggiornamenti tengono aggiornata)
 SUPPORT="$HOME/Library/Application Support/ReelFX"; mkdir -p "$SUPPORT"; echo "$DEST" > "$SUPPORT/cartella.txt"

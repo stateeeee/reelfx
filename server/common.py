@@ -2,6 +2,7 @@
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -10,10 +11,24 @@ WORK = ROOT / ".work"
 UPLOADS = WORK / "uploads"
 CACHE = WORK / "cache"
 EXPORTS = WORK / "export"
-PY = str(ROOT / ".venv" / "bin" / "python")
-WHISPER_REPO = "mlx-community/whisper-large-v3-turbo"
-WHISPER_REPO_PRECISE = "mlx-community/whisper-large-v3-mlx"   # modalità Precisa (~3 GB, più lento)
-OUT_DIR = Path.home() / "Movies" / "ReelFX"
+IS_WIN = sys.platform == "win32"
+PY = str(ROOT / ".venv" / ("Scripts/python.exe" if IS_WIN else "bin/python"))
+if IS_WIN:   # faster-whisper (CTranslate2) al posto di mlx-whisper, che gira solo su Apple Silicon
+    WHISPER_REPO = "deepdml/faster-whisper-large-v3-turbo-ct2"
+    WHISPER_REPO_PRECISE = "Systran/faster-whisper-large-v3"
+    OUT_DIR = Path.home() / "Videos" / "ReelFX"
+else:
+    WHISPER_REPO = "mlx-community/whisper-large-v3-turbo"
+    WHISPER_REPO_PRECISE = "mlx-community/whisper-large-v3-mlx"   # modalità Precisa (~3 GB, più lento)
+    OUT_DIR = Path.home() / "Movies" / "ReelFX"
+
+
+def app_version() -> str:
+    """Versione installata (commit di GitHub scritto dall'aggiornamento automatico), abbreviata."""
+    try:
+        return (WORK / "version.txt").read_text().strip()[:7] or "?"
+    except OSError:
+        return "?"
 
 for _d in (UPLOADS, CACHE, EXPORTS):
     _d.mkdir(parents=True, exist_ok=True)
@@ -34,6 +49,10 @@ def log(msg: str) -> None:
 
 
 def find_bin(name: str) -> str:
+    if IS_WIN:   # ffmpeg scaricato dall'installer in .work/ffmpeg, poi PATH
+        for cand in sorted((WORK / "ffmpeg").glob(f"**/{name}.exe")):
+            return str(cand)
+        return shutil.which(name) or name
     for cand in (f"/opt/homebrew/bin/{name}", f"/usr/local/bin/{name}"):
         if os.path.exists(cand):
             return cand

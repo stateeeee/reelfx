@@ -15,6 +15,16 @@ App locale per creare reel con sottotitoli animati (template TXTFX). Tutto gira 
 
 Perché il Terminale e non lo ZIP dal browser: macOS blocca le app scaricate dal browser e non firmate (bisognerebbe passare da Impostazioni › Privacy e sicurezza › Apri comunque); scaricate con `curl` non vengono bloccate.
 
+## Installare l'app su Windows 10/11 — un solo comando
+Apri **PowerShell** (menu Start › PowerShell) e incolla:
+```
+irm https://raw.githubusercontent.com/stateeeee/reelfx/main/installa.ps1 | iex
+```
+Installa Python 3.12 e ffmpeg se mancano (senza amministratore), scarica Reel Syntech in `%LOCALAPPDATA%\ReelFX`, librerie e modelli (~2 GB, serve internet solo ora), crea i collegamenti **Reel Syntech** su Desktop e menu Start e la apre. In alternativa scarica **Installa ReelFX.bat** e fai doppio clic (Windows può chiedere "Esegui comunque"). Su Windows la trascrizione usa faster-whisper (CPU, o scheda NVIDIA se ha i driver CUDA) al posto di mlx-whisper; i video esportati vanno in `Video\ReelFX`. Si apre con Chrome o, se manca, Edge.
+
+## Aggiornamenti automatici (Mac e Windows)
+A ogni avvio l'app confronta la versione installata (`.work/version.txt` = commit di GitHub) con `main` (`server/update.py`, solo libreria standard): se c'è una versione nuova la scarica, sostituisce i file tenendo `.venv` e `.work` (modelli, progetti), aggiorna le librerie se `requirements-*.txt` è cambiato e parte. Offline salta in silenzio. Log in `.work/update.log`. Per disattivarlo: variabile `REELFX_NO_UPDATE=1`. Gli installer restano per la prima volta o per riparare. Le versioni installate prima di questa funzione vanno aggiornate una volta con il comando di installazione.
+
 ## Installazione (una volta sola)
 1. Doppio clic su **Installa ReelFX.command** (crea `.venv`, installa le dipendenze, scarica Whisper ~1.6 GB e Demucs). Serve internet solo qui.
 2. Se macOS blocca il file: tasto destro > Apri.

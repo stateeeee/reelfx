@@ -1,4 +1,4 @@
-"""Pre-scarica i modelli (whisper + pesi htdemucs). Usato da Installa ReelFX.command."""
+"""Pre-scarica i modelli (whisper + pesi htdemucs). Usato da Installa ReelFX.command e installa.ps1."""
 from common import WHISPER_REPO
 
 

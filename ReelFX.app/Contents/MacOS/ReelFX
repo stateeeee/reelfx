@@ -44,6 +44,10 @@ if [ ! -x "$PY" ]; then
   exit 0
 fi
 
+# Aggiornamento automatico: a ogni avvio controlla GitHub (pochi secondi; offline salta senza errori).
+# I file nuovi valgono da subito per il motore; il launcher stesso si rinnova al prossimo avvio.
+[ -z "$REELFX_NO_UPDATE" ] && "$PY" server/update.py >> .work/update.log 2>&1
+
 health() { curl -fs --max-time 2 "$URL/api/health" 2>/dev/null | grep -q '"ok":true'; }
 
 STARTED=""

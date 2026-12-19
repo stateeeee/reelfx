@@ -16,6 +16,8 @@ def main():
         with open(sys.argv[5], encoding="utf-8") as f:
             opts = json.load(f)
     pad = float(opts.get("pad") or 0.0)
+    if sys.platform == "win32":
+        return main_win(audio, out, lang, repo, opts, pad)
     import mlx_whisper
     kw = dict(path_or_hf_repo=repo, word_timestamps=True, verbose=False,
               condition_on_previous_text=False)
@@ -48,6 +50,63 @@ def main():
                    "words": [w for s in segments for w in s["words"]],
                    "text": (res.get("text") or "").strip(),
                    "language": res.get("language") or lang}, f, ensure_ascii=False)
+
+
+def main_win(audio, out, lang, repo, opts, pad):
+    """Windows: faster-whisper (CTranslate2). Stesso JSON di uscita della versione mlx."""
+    from faster_whisper import WhisperModel
+    try:
+        import ctranslate2
+        gpu = ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        gpu = False
+    kw = dict(word_timestamps=True, condition_on_previous_text=False)
+    if lang and lang != "auto":
+        kw["language"] = lang
+    if opts.get("prompt"):
+        kw["initial_prompt"] = opts["prompt"]
+    if opts.get("hallucination_silence_threshold"):
+        kw["hallucination_silence_threshold"] = float(opts["hallucination_silence_threshold"])
+
+    def run(device, ctype):
+        model = WhisperModel(repo, device=device, compute_type=ctype)
+        gen, info = model.transcribe(audio, **kw)
+        total = max(float(getattr(info, "duration", 0) or 0), 1.0)
+        segs = []
+        for seg in gen:   # il generatore trascrive man mano: da qui la percentuale
+            segs.append(seg)
+            sys.stderr.write(f"{min(99, int(100 * float(seg.end) / total))}%|\r")
+            sys.stderr.flush()
+        return segs, info
+
+    try:
+        segs, info = run("cuda", "float16") if gpu else run("cpu", "int8")
+    except Exception:
+        if not gpu:
+            raise
+        segs, info = run("cpu", "int8")   # GPU senza librerie CUDA: ripiega sulla CPU
+    segments = []
+    for seg in segs:
+        words = []
+        for w in seg.words or []:
+            txt = (w.word or "").strip()
+            if not txt:
+                continue
+            words.append({"word": txt, "start": round(max(0.0, float(w.start) - pad), 3),
+                          "end": round(max(0.0, float(w.end) - pad), 3),
+                          "prob": round(float(w.probability), 3)})
+        segments.append({"text": (seg.text or "").strip(),
+                         "start": round(max(0.0, float(seg.start) - pad), 3),
+                         "end": round(max(0.0, float(seg.end) - pad), 3),
+                         "avg_logprob": float(seg.avg_logprob),
+                         "no_speech_prob": float(seg.no_speech_prob),
+                         "compression_ratio": float(seg.compression_ratio),
+                         "words": words})
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump({"segments": segments,
+                   "words": [w for s in segments for w in s["words"]],
+                   "text": " ".join(s["text"] for s in segments).strip(),
+                   "language": getattr(info, "language", None) or lang}, f, ensure_ascii=False)
 
 
 if __name__ == "__main__":
