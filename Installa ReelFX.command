@@ -3,6 +3,7 @@
 cd "$(dirname "$0")" || exit 1
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 set -e
+trap 'echo; echo "❌ Installazione interrotta: leggi l’errore qui sopra (di solito connessione assente o disco pieno) e rilancia questo file."; read -r -p "Premi Invio per chiudere..." _' ERR
 if [ ! -x .venv/bin/python ]; then
   PY=/opt/homebrew/bin/python3.12
   [ -x "$PY" ] || { echo "Manca $PY (installa con: brew install python@3.12)"; read -r -p "Invio per chiudere..." _; exit 1; }
@@ -12,6 +13,7 @@ fi
 .venv/bin/python -m pip install --upgrade pip
 # versioni esatte testate (requirements-lock.txt); requirements.txt = dipendenze dirette
 .venv/bin/python -m pip install --no-cache-dir -r requirements-lock.txt
+.venv/bin/python server/update.py --mark || true   # librerie a posto: gli aggiornamenti automatici non le reinstallano
 command -v ffmpeg >/dev/null || echo "ATTENZIONE: ffmpeg non trovato (brew install ffmpeg)."
 mkdir -p .work "$HOME/Movies/ReelFX"
 (cd server && ../.venv/bin/python prefetch.py)

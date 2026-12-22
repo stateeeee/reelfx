@@ -5,6 +5,7 @@
 # Cartella: %LOCALAPPDATA%\ReelFX (o $env:REELFX_DIR). Non servono diritti di amministratore.
 # Dopo l'installazione l'app controlla da sola gli aggiornamenti a ogni avvio (server\update.py).
 $ErrorActionPreference = 'Stop'
+$env:PYTHONUTF8 = '1'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 function Say($t) { Write-Host "`n$t" -ForegroundColor Cyan }
@@ -36,7 +37,19 @@ if (-not $Py312) {
   if (-not $Py312) { Die 'Installazione di Python non riuscita.' }
 }
 
-# 3) file dell'app (aggiornamento: .venv e .work restano)
+# 3) file dell'app: li copia l'aggiornatore contenuto nello ZIP (prima controlla che sia intero; .venv, .work e i file
+#    aggiunti dall'utente restano; se la copia si interrompe rimette i file di prima)
+if (Test-Path (Join-Path $Dest '.git\HEAD')) { Die "$Dest e una copia di sviluppo (git): aggiornala con git pull, oppure installa altrove impostando `$env:REELFX_DIR." }
+$alive = $false
+try { $alive = (Invoke-WebRequest 'http://127.0.0.1:8765/api/health' -UseBasicParsing -TimeoutSec 2).Content -match '"ok":\s*true' } catch {}
+if ($alive) {
+  if (Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*ReelFX.ps1*' }) { Die 'Reel Syntech e aperto: chiudi la sua finestra e rilancia questo comando.' }
+  # motore rimasto acceso da solo dopo una chiusura forzata
+  foreach ($c in @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue)) {
+    try { Start-Process taskkill.exe -ArgumentList '/PID', $c.OwningProcess, '/T', '/F' -WindowStyle Hidden -Wait } catch {}
+  }
+  Start-Sleep -Seconds 1
+}
 Say 'Scarico Reel Syntech...'
 $tmp = Join-Path $env:TEMP ('reelfx-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
@@ -44,9 +57,11 @@ Invoke-WebRequest $ZipUrl -OutFile "$tmp\reelfx.zip"
 Expand-Archive "$tmp\reelfx.zip" -DestinationPath $tmp
 $src = Get-ChildItem $tmp -Directory | Select-Object -First 1
 New-Item -ItemType Directory -Force -Path $Dest | Out-Null
-Get-ChildItem $Dest -Force | Where-Object { $_.Name -notin '.venv', '.work' } | Remove-Item -Recurse -Force
-Copy-Item "$($src.FullName)\*" $Dest -Recurse -Force
+$oldDir = $env:REELFX_DIR; $env:REELFX_DIR = $Dest
+& $Py312 "$($src.FullName)\server\update.py" --install-zip "$tmp\reelfx.zip"
+$rc = $LASTEXITCODE; $env:REELFX_DIR = $oldDir
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+if ($rc -ne 0) { Die 'Copia dei file non riuscita: leggi il messaggio qui sopra e rilancia.' }
 Set-Location $Dest
 New-Item -ItemType Directory -Force -Path '.work' | Out-Null
 
@@ -60,7 +75,6 @@ if (-not (Get-ChildItem '.work\ffmpeg' -Recurse -Filter ffmpeg.exe -ErrorAction 
 }
 
 # 5) ambiente Python con le versioni testate
-$env:PYTHONUTF8 = '1'
 if (-not (Test-Path '.venv\Scripts\python.exe')) { Say "Creo l'ambiente Python..."; & $Py312 -m venv .venv }
 $Py = Join-Path $Dest '.venv\Scripts\python.exe'
 Say 'Installo le librerie (qualche minuto)...'
@@ -69,12 +83,11 @@ if ($LASTEXITCODE -ne 0) { Die 'Installazione delle librerie non riuscita.' }
 
 # 6) modelli AI (l'unico momento in cui serve internet per i modelli)
 Say 'Scarico i modelli AI se mancano (~2 GB)...'
-Push-Location server; & $Py prefetch.py; Pop-Location
-& $Py server\update.py --mark
+Push-Location server; & $Py prefetch.py; $models = $LASTEXITCODE -eq 0; Pop-Location
+& $Py server\update.py --mark   # librerie a posto: da qui l'app si aggiorna da sola a ogni avvio
 New-Item -ItemType Directory -Force -Path (Join-Path $env:USERPROFILE 'Videos\ReelFX') | Out-Null
 
-# 7) icona e collegamenti (Desktop + menu Start)
-& $Py -c "from PIL import Image; Image.open('logo/reelfx-icona.png').convert('RGBA').save('ReelFX.ico', sizes=[(256,256),(64,64),(48,48),(32,32),(16,16)])"
+# 7) collegamenti (Desktop + menu Start)
 $sh = New-Object -ComObject WScript.Shell
 foreach ($dir in @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'))) {
   $l = $sh.CreateShortcut((Join-Path $dir 'Reel Syntech.lnk'))
@@ -87,5 +100,6 @@ foreach ($dir in @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPD
 }
 
 Say 'Reel Syntech e installato.'
+if (-not $models) { Write-Host 'ATTENZIONE: i modelli AI non si sono scaricati. Controlla connessione e spazio, poi rilancia questo comando (oppure li scarica Ai Analysis al primo uso).' -ForegroundColor Yellow }
 Write-Host "Lo trovi sul Desktop e nel menu Start. Si aggiorna da solo a ogni avvio (serve internet solo per l'aggiornamento)."
-if (-not $env:REELFX_NO_OPEN) { Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList '-NoProfile','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',"$Dest\ReelFX.ps1" }
+if (-not $env:REELFX_NO_OPEN) { Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList '-NoProfile','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',"`"$Dest\ReelFX.ps1`"" }

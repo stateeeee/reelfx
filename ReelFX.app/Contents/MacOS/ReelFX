@@ -44,6 +44,11 @@ if [ ! -x "$PY" ]; then
   exit 0
 fi
 
+# Log sempre leggeri: oltre 5 MB resta solo la parte finale
+for f in .work/server.log .work/update.log; do
+  if [ -f "$f" ] && [ "$(wc -c < "$f")" -gt 5000000 ]; then tail -c 500000 "$f" > "$f.tmp" && mv "$f.tmp" "$f"; fi
+done
+
 # Aggiornamento automatico: a ogni avvio controlla GitHub (pochi secondi; offline salta senza errori).
 # I file nuovi valgono da subito per il motore; il launcher stesso si rinnova al prossimo avvio.
 [ -z "$REELFX_NO_UPDATE" ] && "$PY" server/update.py >> .work/update.log 2>&1
@@ -55,7 +60,8 @@ if ! health; then
   if lsof -iTCP:8765 -sTCP:LISTEN >/dev/null 2>&1; then
     dialog "La porta 8765 è occupata da un altro programma: chiudilo e riapri ReelFX." "OK"; exit 1
   fi
-  "$PY" server/app.py >> .work/server.log 2>&1 &
+  # REELFX_WATCH_PARENT: se questo launcher viene chiuso di colpo il motore si spegne da solo
+  REELFX_WATCH_PARENT=1 "$PY" server/app.py >> .work/server.log 2>&1 &
   STARTED=$!
   for _ in $(seq 1 120); do health && break; kill -0 "$STARTED" 2>/dev/null || break; sleep 0.25; done
   if ! health; then
@@ -65,7 +71,11 @@ if ! health; then
     exit 1
   fi
 fi
-stop_server() { [ -n "$STARTED" ] && kill "$STARTED" 2>/dev/null; }
+stop_server() {   # chiusura pulita; se in 6 secondi non finisce (analisi o export in corso) la forza
+  [ -n "$STARTED" ] && kill "$STARTED" 2>/dev/null || return 0
+  for _ in $(seq 1 24); do kill -0 "$STARTED" 2>/dev/null || return 0; sleep 0.25; done
+  pkill -9 -P "$STARTED" 2>/dev/null; kill -9 "$STARTED" 2>/dev/null
+}
 trap stop_server EXIT INT TERM HUP
 
 # Modelli presenti? Senza, Ai Analysis li scaricherebbe al primo uso (serve internet).

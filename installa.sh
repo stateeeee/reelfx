@@ -31,15 +31,19 @@ ls "$HOME/.cache/huggingface/hub/models--mlx-community--whisper-large-v3-turbo" 
 free=$(df -m "$HOME" | awk 'NR==2 {print $4}')
 [ "$free" -ge "$need" ] || die "Spazio libero insufficiente: servono circa $((need / 1000 + 1)) GB, liberi $((free / 1000)) GB. Libera spazio e rilancia."
 
-# 3) file dell'app (aggiornamento: .venv e .work restano)
+# 3) file dell'app: li copia l'aggiornatore contenuto nello ZIP (prima controlla che sia intero; .venv, .work e i file
+#    aggiunti dall'utente restano; se la copia si interrompe rimette i file di prima)
+[ ! -f "$DEST/.git/HEAD" ] || die "$DEST è una copia di sviluppo (git): aggiornala con git pull, oppure installa altrove con REELFX_DIR=\"\$HOME/AltraCartella\"."
+if curl -fs --max-time 2 http://127.0.0.1:8765/api/health 2>/dev/null | grep -q '"ok":true'; then
+  if pgrep -f 'ReelFX.app/Contents/MacOS/ReelFX|Avvia ReelFX.command' >/dev/null; then die "ReelFX è aperto: chiudilo (⌘Q) e rilancia questo comando."; fi
+  kill $(lsof -ti tcp:8765 -sTCP:LISTEN) 2>/dev/null || true; sleep 2   # motore rimasto acceso da solo
+fi
 say "Scarico ReelFX…"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 curl -fsSL "$ZIP_URL" -o "$TMP/reelfx.zip"
-unzip -q "$TMP/reelfx.zip" -d "$TMP"
-SRC="$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+unzip -q -j "$TMP/reelfx.zip" '*/server/update.py' -d "$TMP" 2>/dev/null || die "Il file scaricato è incompleto: controlla la connessione e rilancia."
 mkdir -p "$DEST"
-find "$DEST" -mindepth 1 -maxdepth 1 ! -name .venv ! -name .work -exec rm -rf {} +
-cp -R "$SRC/." "$DEST/"
+REELFX_DIR="$DEST" "$PY312" "$TMP/update.py" --install-zip "$TMP/reelfx.zip" || die "Copia dei file non riuscita: leggi il messaggio qui sopra e rilancia."
 xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
 chmod +x "$DEST"/*.command "$DEST/ReelFX.app/Contents/MacOS/ReelFX"
 
@@ -51,9 +55,10 @@ say "Installo le librerie (qualche minuto)…"
 
 # 5) modelli (Whisper ~1.6 GB, Demucs ~80 MB): l'unico momento in cui serve internet
 say "Scarico i modelli AI se mancano…"
-(cd server && ../.venv/bin/python prefetch.py)
+MODELS=1
+(cd server && ../.venv/bin/python prefetch.py) || MODELS=""
 mkdir -p .work "$HOME/Movies/ReelFX"
-.venv/bin/python server/update.py --mark || true   # da qui ReelFX si aggiorna da solo a ogni avvio
+.venv/bin/python server/update.py --mark || true   # librerie a posto: da qui ReelFX si aggiorna da solo a ogni avvio
 
 # 6) ReelFX tra le Applicazioni (la copia lancia l'app di $DEST, che gli aggiornamenti tengono aggiornata)
 SUPPORT="$HOME/Library/Application Support/ReelFX"; mkdir -p "$SUPPORT"; echo "$DEST" > "$SUPPORT/cartella.txt"
@@ -64,6 +69,7 @@ cp -R "$DEST/ReelFX.app" "$APPS/ReelFX.app"
 xattr -dr com.apple.quarantine "$APPS/ReelFX.app" 2>/dev/null || true
 touch "$APPS/ReelFX.app"   # il Finder aggiorna l'icona
 
-say "✅ ReelFX installato — da ora funziona anche senza internet."
+if [ -n "$MODELS" ]; then say "✅ ReelFX installato — da ora funziona anche senza internet."
+else say "⚠️  ReelFX installato, ma i modelli AI non si sono scaricati: controlla connessione e spazio, poi rilancia questo comando (oppure li scarica Ai Analysis al primo uso)."; fi
 echo "La trovi tra le Applicazioni ($APPS/ReelFX.app): trascinala nel Dock per averla sempre a portata di mano."
 [ -n "${REELFX_NO_OPEN:-}" ] || open "$APPS/ReelFX.app" 2>/dev/null || true
