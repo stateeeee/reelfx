@@ -1,5 +1,5 @@
 // Canvas: video in cover + sottotitoli, play/pausa, selezione, editing inline.
-import { state, emit, on, getBlock, fmtTime, notify } from './state.js';
+import { state, emit, on, getBlock, fmtTime, notify, setBusy } from './state.js';
 import { activeBlocks, bboxOf, drawOverlayOpacity, warmOne } from './render.js';
 import { select, setBlockText, deleteBlock, undo, clearHistory } from './actions.js';
 import { loadProject, saveNow } from './project.js';
@@ -48,6 +48,8 @@ export function initStage() {
   });
   inline.addEventListener('blur', () => closeInline(true));
   document.addEventListener('keydown', onKey);
+  // lasciato uno slider, le scorciatoie (Spazio, frecce, Canc) tornano alla timeline
+  document.addEventListener('pointerup', () => { if (isRange(document.activeElement)) document.activeElement.blur(); });
   document.addEventListener('keyup', (e) => { if (e.code === 'Space' && !isTextTarget(e.target) && !$('#app').hidden) e.preventDefault(); });
 
   on((kind, data) => {
@@ -83,15 +85,40 @@ export function openPicker() { if (!state.busy && !state.exporting) fileInput.cl
 export async function loadVideoFile(file) {
   if (!file.type.startsWith('video/') && !/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)) { notify('Il file scelto non è un video.', 'error'); return; }
   if (state.busy || state.exporting) { notify('Attendi la fine dell\'operazione in corso prima di cambiare video.', 'warn'); return; }
+  saveNow();   // ultime modifiche del video attuale
+  setBusy({ label: 'Apro il video…', progress: null });
+  try { await openVideo(file); } finally { setBusy(null); }
+}
+/** Durata vera: i WebM registrati da browser e programmi di cattura dichiarano Infinity finché non si arriva in fondo. */
+async function realDuration() {
+  if (video.duration === Infinity) {
+    await new Promise((res) => {
+      const to = setTimeout(res, 8000);
+      const chk = () => { if (isFinite(video.duration)) { clearTimeout(to); video.removeEventListener('durationchange', chk); res(); } };
+      video.addEventListener('durationchange', chk);
+      video.currentTime = 1e9;
+    });
+    video.currentTime = 0;
+  }
+  return video.duration;
+}
+let leftover = null;   // testo del video tolto con Rimuovi: non è "scritto prima di caricare"
+const NO_CODEC = 'Il browser non riesce a leggere le immagini di questo video (codec non supportato, ad esempio ProRes): esportalo in H.264 .mp4 e ricaricalo.';
+async function openVideo(file) {
   const oldUrl = state.video?.url || null;
   video.pause();
   const url = URL.createObjectURL(file);
   video.src = url;
+  let duration;
   try {
     await new Promise((res, rej) => {
       video.onloadedmetadata = res;
-      video.onerror = () => rej(new Error('Il browser non riesce a leggere questo video (codec non supportato).'));
+      video.onerror = () => rej(new Error(NO_CODEC));
     });
+    if (!video.videoWidth || !video.videoHeight) throw new Error(NO_CODEC);   // c'è solo l'audio
+    duration = await realDuration();
+    if (!isFinite(duration)) throw new Error('Il video non indica la sua durata: esportalo di nuovo in .mp4 e ricaricalo.');
+    if (duration < 0.1) throw new Error('Il video è vuoto o troppo corto.');
   } catch (e) {   // il video precedente resta valido
     video.onloadedmetadata = video.onerror = null;
     notify(e.message, 'error'); URL.revokeObjectURL(url);
@@ -103,17 +130,23 @@ export async function loadVideoFile(file) {
   if (video.readyState < 2) {   // attende il primo frame (max 4 s)
     await new Promise((res) => { const f = () => { video.removeEventListener('loadeddata', f); res(); }; video.addEventListener('loadeddata', f); setTimeout(f, 4000); });
   }
-  state.video = { name: file.name, file, url, duration: video.duration, width: video.videoWidth, height: video.videoHeight, fps: null };
+  const typed = state.video || state.text === leftover ? '' : state.text;   // testo scritto prima di caricare il video: non si perde
+  leftover = null;
+  state.video = { name: file.name, file, url, duration, width: video.videoWidth, height: video.videoHeight, fps: null };
   state.blocks = []; state.selectedId = null; state.serverId = null; state.playing = false;
   clearHistory();
-  const saved = loadProject(file.name);
-  if (saved && Array.isArray(saved.blocks)) {
-    const D = video.duration;
-    state.blocks = saved.blocks.filter((b) => b.start < D).map((b) => ({ ...b, end: Math.min(b.end, D) }));
-    state.text = saved.text ?? state.text; state.position = saved.position || state.position; state.align = saved.align || state.align;
+  const saved = loadProject(file, duration);
+  if (saved) {
+    const D = duration;
+    state.blocks = saved.blocks.filter((b) => typeof b?.text === 'string' && b.end > b.start && b.start < D).map((b) => ({ ...b, end: Math.min(b.end, D) }));
+    if (!typed.trim()) state.text = saved.text ?? state.text;
+    state.position = saved.position || state.position; state.align = saved.align || state.align;
     for (const k of ['scale', 'offX', 'offY', 'videoOpacity', 'textOpacity']) if (typeof saved[k] === 'number') state[k] = saved[k];
     state.language = saved.language || state.language; state.selectedTemplate = saved.selectedTemplate || null;
-    notify(`Progetto ripristinato dal salvataggio automatico (${state.blocks.length} blocchi).`, 'ok');
+    const lost = saved.audioName && !state.audio;   // il file della traccia separata non si può salvare: va ricaricato
+    notify((saved.copied ? `Ripresi i sottotitoli del video con lo stesso nome e la stessa durata (${state.blocks.length} blocchi).`
+      : `Progetto ripristinato dal salvataggio automatico (${state.blocks.length} blocchi).`)
+      + (lost ? ` Usava la traccia audio "${saved.audioName}": ricaricala nella configurazione, altrimenti vale l'audio del video.` : ''), lost ? 'warn' : 'ok');
   } else notify(null);
   video.currentTime = 0;
   emit('video'); emit('blocks'); emit('selection'); emit('settings'); emit('text');
@@ -128,8 +161,7 @@ export function unloadVideo() {
   video.pause();
   URL.revokeObjectURL(state.video.url);
   video.removeAttribute('src'); video.load();
-  state.video = null; state.blocks = []; state.selectedId = null; state.serverId = null;
-  state.uploadState = 'none'; state.uploadPromise = null; state.playing = false;
+  state.video = null; state.blocks = []; state.selectedId = null; state.playing = false; leftover = state.text;
   clearHistory();
   notify('Video rimosso. Il progetto resta salvato: ricaricando lo stesso file viene ripristinato.', 'ok');
   emit('video'); emit('blocks'); emit('selection'); emit('play');
@@ -161,11 +193,13 @@ export function seek(t) {
   redraw();
 }
 
+const isRange = (t) => t?.tagName === 'INPUT' && t.type === 'range';
 function isTextTarget(t) {
-  return t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['button', 'checkbox', 'radio'].includes(t.type)) || t.tagName === 'SELECT');
+  return t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['button', 'checkbox', 'radio', 'range'].includes(t.type)) || t.tagName === 'SELECT');
 }
 function onKey(e) {
   if (isTextTarget(e.target) || $('#app').hidden || state.exporting) return;   // scorciatoie solo nell'editor, mai durante l'export
+  if (isRange(e.target) && /^(Arrow|Home|End|Page)/.test(e.key)) return;   // da tastiera muovono lo slider
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) togglePlay(); }

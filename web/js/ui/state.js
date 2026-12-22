@@ -6,8 +6,7 @@ export const state = {
   serverOk: null,          // null = non verificato, true/false
   audio: null,             // traccia audio separata {name, file, url, duration} (sostituisce l'audio del video)
   audioUpload: 'none',     // none | uploading | ok | error
-  audioPromise: null,
-  health: null,            // risposta di /api/health {demucs, whisper, ffmpeg}
+  health: null,            // risposta di /api/health {demucs, whisper, ffmpeg, outDir, …}
   serverId: null,
   uploadState: 'none',     // none | uploading | ok | error | noserver
   uploadPromise: null,
@@ -24,7 +23,7 @@ export const state = {
   text: '',
   playing: false,
   exporting: false,        // export MP4 in corso (blocca modifiche, rimozione e cambio video)
-  busy: null,              // {label, progress|null}
+  busy: null,              // {label, progress|null, cancel?: funzione che annulla}
   msg: null,               // {text, kind}
 };
 const subs = new Set();

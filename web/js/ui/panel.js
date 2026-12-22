@@ -2,12 +2,12 @@
 import { deps } from './deps.js';
 import { state, on, emit, selectedBlock, effScale, effOffX, effOffY } from './state.js';
 import * as A from './actions.js';
-import { runExport } from './export.js';
-import { retryServer } from './upload.js';
+import { runExport, cancelExport } from './export.js';
+import { checkServer, retryServer } from './upload.js';
 import { openPreview } from './preview.js';
 
 const $ = (s) => document.querySelector(s);
-let gridBuilt = false, exportUrl = null;
+let gridBuilt = false;
 // [slider, campo numerico, chiave, valore iniziale, segno]. Posizione: Giù a sinistra e Su a destra, quindi lo slider
 // (e il numero) valgono -offY (offY > 0 = più in basso nel fotogramma).
 const FINE = [['rngScale', 'valScale', 'scale', 50, 1, 0, 100], ['rngPos', 'valPos', 'offY', 0, -1, -50, 50], ['rngAlign', 'valAlign', 'offX', 0, 1, -50, 50]];
@@ -47,6 +47,7 @@ export function initPanel() {
   for (const b of document.querySelectorAll('#segPos button')) b.addEventListener('click', () => A.setPosition(b.dataset.v));
   for (const b of document.querySelectorAll('#segAlign button')) b.addEventListener('click', () => A.setAlign(b.dataset.v));
   $('#btnExport').addEventListener('click', doExport);
+  $('#btnCancel').addEventListener('click', () => { if (state.exporting) cancelExport(); else state.busy?.cancel?.(); });
   // slider Scala e regolazioni fini (doppio clic = valore iniziale)
   for (const [id, vid, key, def, sign, lo, hi] of FINE) {
     const r = $('#' + id);
@@ -66,11 +67,14 @@ export function initPanel() {
   $('#bText').addEventListener('change', (e) => { const b = selectedBlock(); if (b && !A.setBlockText(b.id, e.target.value)) e.target.value = b.text; });
   const timeField = (sel, key) => $(sel).addEventListener('change', (e) => {
     const b = selectedBlock(); if (!b) return;
-    const D = state.video?.duration || 0; let v = parseFloat(e.target.value);
+    const v = parseFloat(e.target.value);
     if (!isFinite(v)) { refresh(); return; }
-    v = Math.max(0, Math.min(D, v));
-    const patch = key === 'start' ? { start: Math.min(v, b.end - 0.1) } : { end: Math.max(v, b.start + 0.1) };
-    A.updateBlock(b.id, patch); refresh();
+    // come nella timeline: un blocco non si sovrappone ai vicini
+    const others = state.blocks.filter((x) => x.id !== b.id);
+    const lo = Math.max(0, ...others.filter((x) => x.start < b.start).map((x) => Math.min(x.end, b.start)));
+    const hi = Math.min(state.video?.duration || 0, ...others.filter((x) => x.start > b.start).map((x) => Math.max(x.start, b.end)));
+    A.updateBlock(b.id, key === 'start' ? { start: clamp(v, lo, Math.max(lo, b.end - 0.1)) } : { end: clamp(v, Math.min(hi, b.start + 0.1), hi) });
+    refresh();
   });
   timeField('#bStart', 'start'); timeField('#bEnd', 'end');
   $('#bDelete').addEventListener('click', () => { const b = selectedBlock(); if (b) A.deleteBlock(b.id); });
@@ -99,15 +103,18 @@ export function buildGrid() {
 }
 
 async function doExport() {
-  if (state.exporting) return;
-  state.exporting = true; exportUrl = null; emit('busy');
+  if (state.exporting || state.busy) return;
+  state.exporting = true; emit('busy');
   const prog = $('#expProg'), st = $('#expStatus'), link = $('#expLink');
   link.hidden = true; prog.hidden = false; prog.value = 0; st.textContent = 'Avvio…';
   try {
     const r = await runExport((label, p) => { st.textContent = `${label} ${Math.round(p * 100)}%`; prog.value = p; });
-    st.textContent = `Export completato (${r.frames} frame). Salvato anche in ~/Movies/ReelFX/`;
-    link.href = r.url; link.download = r.name; link.textContent = 'Scarica ' + r.name; link.hidden = false; exportUrl = r.url;
-  } catch (e) { st.textContent = 'Export fallito: ' + e.message; prog.hidden = true; }
+    st.textContent = `Export completato (${r.frames} frame). ` + (r.warning || `Salvato in ${r.folder} come ${r.name}`);
+    link.href = r.url; link.download = r.name; link.textContent = 'Scarica una copia'; link.hidden = false;
+  } catch (e) {
+    st.textContent = e.code === 'cancelled' ? 'Export annullato.' : 'Export fallito: ' + e.message; prog.hidden = true;
+    if (e instanceof TypeError) checkServer();
+  }
   state.exporting = false; emit('busy');
 }
 
@@ -123,6 +130,7 @@ function refresh() {
   // busy
   const bs = $('#autoStatus');
   bs.hidden = !busy; if (busy) { $('#autoLabel').textContent = state.busy.label; const p = $('#autoProg'); if (state.busy.progress == null) p.removeAttribute('value'); else p.value = state.busy.progress; }
+  $('#btnCancel').hidden = !(state.exporting || state.busy?.cancel);
   // griglia
   if (gridBuilt) for (const c of document.querySelectorAll('#grid .card')) {
     c.classList.toggle('sel', c.dataset.id === state.selectedTemplate);
@@ -157,8 +165,8 @@ function refresh() {
   }
   $('#btnPreview').disabled = !state.video || !!state.exporting;
   $('#btnPreview').title = state.video ? 'Anteprima su Instagram del fotogramma fermo sulla timeline' : 'Carica un video';
-  const canExp = !!state.video && state.blocks.length > 0 && state.serverOk && state.uploadState === 'ok' && !state.exporting;
+  const canExp = !!state.video && state.blocks.length > 0 && !!state.serverOk && !state.exporting && !busy;
   $('#btnExport').disabled = !canExp;
-  $('#btnExport').title = canExp ? '' : (!state.video ? 'Carica un video' : !state.blocks.length ? 'Genera prima i sottotitoli dalla configurazione' : 'Richiede il server e il video caricato');
+  $('#btnExport').title = canExp ? '' : (!state.video ? 'Carica un video' : !state.blocks.length ? 'Genera prima i sottotitoli dalla configurazione' : !state.serverOk ? 'Il motore AI locale è spento' : 'Attendi la fine dell\'operazione in corso');
 }
 export { refresh };

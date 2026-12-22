@@ -5,7 +5,8 @@ import * as api from '../api.js';
 import { newId, newSeed, setBlocks, syncText, checkpoint } from './actions.js';
 import * as vocab from './vocab.js';
 import { applyCorrections } from '../layout/corrections.js';
-import { checkServer, startUpload, syncAudio } from './upload.js';
+import { checkServer, ensureUploaded } from './upload.js';
+import { REOPEN } from './platform.js';
 
 export class UserError extends Error {}
 
@@ -36,39 +37,32 @@ async function ensureServer() {
   return checkServer();
 }
 
-/** Video (e traccia audio) caricati sul server; se l'upload era fallito o mancava il server, riprova. */
-async function awaitUpload(force = false) {
-  if (state.uploadPromise) await state.uploadPromise;
-  if (force || !state.serverId) {
-    setBusy({ label: 'Carico il video sul motore AI…', progress: null });
-    await startUpload();
-  }
-  if (!state.serverId) throw new Error('il video non è stato caricato sul motore AI' + (state.uploadState === 'noserver' ? ' (server spento)' : ''));
-  if (state.audio && state.audioUpload !== 'ok') { if (state.audioPromise) await state.audioPromise; if (state.audioUpload !== 'ok') await syncAudio(); }
-  if (state.audio && state.audioUpload !== 'ok') throw new Error('traccia audio non caricata sul motore AI');
-}
-
-async function transcribeOnce(lyrics) {
-  setBusy({ label: 'Carico il video…', progress: 0 });
+async function transcribeOnce(lyrics, reload = false) {
+  setBusy({ label: 'Carico il video sul motore AI…', progress: null });
+  await ensureUploaded(reload);
   const { job } = await api.transcribe(state.serverId, state.language, vocab.transcribeExtras(lyrics));
-  return api.pollJob(job, (j) => setBusy({ label: stageLabel(j), progress: typeof j.progress === 'number' ? j.progress : null }));
+  const cancel = () => api.cancelJob(job).catch(() => {});
+  return api.pollJob(job, (j) => setBusy({ label: stageLabel(j), progress: typeof j.progress === 'number' ? j.progress : null, cancel }));
 }
 
 /** Trascrizione con ripresa automatica: se il server è stato riavviato (video o job persi) ricarica e riprova una volta. */
 async function runTranscribe(lyrics = '') {
-  await awaitUpload();
   try { return await transcribeOnce(lyrics); }
   catch (e) {
-    const lostVideo = /Video non trovato/i.test(e.message), lostJob = e.code === 'job-lost';
-    if (e instanceof TypeError && !(await checkServer())) {   // fetch fallita: server chiuso nel frattempo
-      throw new UserError('Il motore AI locale si è chiuso: riapri "Avvia ReelFX.command" e premi di nuovo Start.');
-    }
-    if (!lostVideo && !lostJob && !(e instanceof TypeError)) throw e;
-    await checkServer();
-    await awaitUpload(lostVideo);
-    return transcribeOnce(lyrics);
+    if (e.code === 'cancelled') throw Object.assign(new UserError('Analisi annullata: i sottotitoli sono rimasti com\'erano.'), { code: 'cancelled' });
+    const lostVideo = /Video non trovato/i.test(e.message), lostJob = e.code === 'job-lost', down = e instanceof TypeError;
+    if (!lostVideo && !lostJob && !down) throw e;
+    if (!(await checkServer())) throw new UserError(`Il motore AI locale si è chiuso: ${REOPEN}, poi premi di nuovo Start.`);
+    return transcribeOnce(lyrics, true);   // se è ripartito non ha più il video
   }
 }
+/** Una generazione alla volta, e mai durante l'export. */
+function begin(label) {
+  if (state.busy || state.exporting) throw new UserError('Attendi la fine dell\'operazione in corso.');
+  setBusy({ label, progress: null });
+}
+/** Parole dentro la durata del video (una canzone intera caricata come traccia separata dura di più). */
+const within = (words, D) => words.filter((w) => w.start < D).map((w) => ({ ...w, end: Math.min(w.end, D) }));
 
 function finish(blocks, noCheckpoint = false) {
   const { layout, engine } = deps;
@@ -88,18 +82,19 @@ export async function runStart() {
   if (!texts.length) throw new UserError('Scrivi il testo nella casella: le virgole separano i blocchi.');
   const D = state.video.duration;
   let blocks = null, note = '';
-  setBusy({ label: 'Preparo i blocchi…', progress: null });
+  begin('Preparo i blocchi…');
   try {
     if (await ensureServer()) {
       try {
         const res = await runTranscribe(state.text);
-        const words = cleanWords(res && res.words);
+        const words = within(cleanWords(res && res.words), D);
         if (words.length) {
           blocks = layout.alignBlocks(texts, words, D);
           if (blocks.matchRatio !== undefined && blocks.matchRatio < 0.25) note = 'Il testo non assomiglia a quello riconosciuto nell\'audio: distribuzione uniforme.';
           else if (blocks.matchRatio !== undefined && blocks.matchRatio < 0.6) note = `Allineato all'audio, ma solo ${Math.round(blocks.matchRatio * 100)}% delle parole è stato ritrovato: controlla i tempi nella timeline.`;
         } else note = 'Nessuna parola riconosciuta nell\'audio: distribuzione uniforme.';
       } catch (e) {
+        if (e.code === 'cancelled') throw e;
         note = `Allineamento all'audio non riuscito (${e.message}): distribuzione uniforme.`;
       }
     } else note = 'Server non disponibile: i blocchi sono distribuiti uniformemente sulla durata.';
@@ -112,13 +107,12 @@ export async function runStart() {
 export async function runAuto() {
   const { layout } = deps;
   if (!state.video) throw new UserError('Carica prima un video.');
+  begin('Preparo l\'analisi…');
   let res;
   try {
-    if (!(await ensureServer())) {
-      throw new UserError('Il motore AI locale non risponde: fai doppio clic su "Avvia ReelFX.command" (lascia aperta la finestra del Terminale). ReelFX se ne accorge da solo: poi premi di nuovo Start.');
-    }
+    if (!(await ensureServer())) throw new UserError(`Il motore AI locale non risponde: ${REOPEN}, poi premi di nuovo Start.`);
     res = await runTranscribe('');
-    const words = applyCorrections(cleanWords(res.words), vocab.get().corrections).map((w) => ({ ...w, word: String(w.word).replace(/[,;]+/g, '').trim() })).filter((w) => w.word);
+    const words = applyCorrections(within(cleanWords(res.words), state.video.duration), vocab.get().corrections).map((w) => ({ ...w, word: String(w.word).replace(/[,;]+/g, '').trim() })).filter((w) => w.word);
     if (!words.length) {
       throw new UserError('Nessuna parola riconosciuta nell\'audio (es. ritornello molto effettato o solo beat). Passa a "Manual", scrivi il testo e premi Start: le frasi verranno allineate all\'audio.');
     }

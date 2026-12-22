@@ -28,7 +28,7 @@ modulesReady.catch((e) => { console.error(e); bootMsg('Errore nel caricamento de
 if (deps.mock.engine || deps.mock.layout) document.title += ' (mock)';
 
 // ---------------------------------------------------------------- inizializzazione (una volta)
-let stageMod = null, cfgMod = null, uiPromise = null;
+let stageMod = null, cfgMod = null, previewMod = null, uiPromise = null;
 function ensureUI(aspect) {
   if (uiPromise) return uiPromise;
   uiPromise = (async () => {
@@ -42,6 +42,7 @@ function ensureUI(aspect) {
     const up = await import('./ui/upload.js');
     const cfg = await import('./ui/config.js'); cfgMod = cfg;
     const au = await import('./ui/audio.js');
+    previewMod = await import('./ui/preview.js');
     stage.initStage(); stageMod = stage;
     tl.initTimeline();
     stage.setPlayheadCallback(tl.updatePlayhead);
@@ -51,11 +52,12 @@ function ensureUI(aspect) {
     cfg.initConfig({ setAspect, go, view: () => current });
     initDragDrop(stage, cfg, au);
     on((k) => {
-      if (k === 'video' && state.video) up.startUpload();
+      if (k === 'video') up.startUpload();   // senza video ferma quello in corso
       if (k === 'video' && state.aspect === 'custom') setAspect('custom');   // "Personalizzato" segue la forma del video
     });
     up.checkServer();
-    window.addEventListener('beforeunload', saveNow);
+    window.addEventListener('beforeunload', (e) => { saveNow(); if (state.exporting) e.preventDefault(); });   // export in corso: il browser chiede conferma
+    window.addEventListener('pagehide', saveNow);
     const rd = await import('./ui/render.js');
     window.__reelfx = { state, deps, bboxOf: rd.bboxOf, perf: stage.perf, go };   // utile per debug/test
     window.__ready = true;
@@ -68,6 +70,7 @@ function ensureUI(aspect) {
 
 function setAspect(aspect) {
   if (!isAspect(aspect)) return;
+  if (state.exporting) { notify('Export in corso: il formato si cambia quando è finito.', 'warn'); return; }
   const [W, H] = aspectSize(aspect, state.video);
   if (state.aspect === aspect && state.W === W && state.H === H) return;
   state.aspect = aspect; state.W = W; state.H = H;
@@ -87,6 +90,7 @@ function show(name) {
   current = name;
   if (stageMod) stageMod.pause();
   if (cfgMod) cfgMod.stopPreview();
+  if (previewMod) previewMod.closePreview();
   const land = $(VIEWS.start);
   for (const [k, sel] of Object.entries(VIEWS)) {
     const el = $(sel), on_ = k === name;
@@ -132,12 +136,12 @@ function initDragDrop(stage, cfg, au) {
     e.preventDefault(); depth = 0; ov.hidden = true;
     if (current === 'start') return;
     const f = e.dataTransfer?.files?.[0]; if (!f) return;
-    if (/\.(txt|md|markdown)$/i.test(f.name) || /^text\//.test(f.type)) { await cfg.importText(f); return; }
+    if (/\.(txt|md|markdown|pdf|docx)$/i.test(f.name) || /^text\//.test(f.type)) { await cfg.importText(f); return; }
     // sulla card "Carica Audio" un .mp4 vale come traccia audio; altrove i video sono video
     const onAudioCard = !!e.target.closest?.('#sec-audio');
     if (au.isAudioFile(f) && (onAudioCard || !(f.type.startsWith('video/') || /\.(mp4|mov|m4v)$/i.test(f.name)))) { await au.setAudioFile(f); return; }
     if (f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name)) await stage.loadVideoFile(f);
-    else notify('Trascina un video (MP4, MOV, …), una traccia audio (WAV, MP3, …) o un testo (.txt).', 'warn');
+    else notify('Trascina un video (MP4, MOV, …), una traccia audio (WAV, MP3, …) o un testo (.txt, .pdf, .docx).', 'warn');
   });
 }
 

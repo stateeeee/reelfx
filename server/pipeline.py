@@ -2,7 +2,9 @@
 Demucs e Whisper girano in sottoprocessi separati per liberare la RAM (8 GB).
 
 Robustezza ("Ai Analysis" deve funzionare sempre):
-- l'audio estratto si scrive su file temporaneo e poi si rinomina (niente wav corrotti riusati dalla cache);
+- i file derivati (wav, voce separata, json) stanno in una cartella per ogni file audio (audio_dir): cambiando la
+  traccia non si riusano mai quelli della precedente; si scrivono su file temporanei e poi si rinominano;
+- la canzone intera caricata come traccia separata si analizza solo per la durata del video;
 - Demucs gira direttamente su CPU (htdemucs su MPS con torch 2.5.1 fallisce sempre); se fallisce o va in
   timeout si trascrive l'audio originale;
 - Whisper usa il modello in cache senza rete (HF_HUB_OFFLINE) e, se serve, riprova con la rete;
@@ -16,6 +18,7 @@ con whisper-large-v3 completo e htdemucs_ft."""
 import json
 import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -25,7 +28,8 @@ from typing import Callable, Optional
 import hashlib
 
 import transcript as tx
-from common import CACHE, FFMPEG, PY, UPLOADS, WHISPER_REPO, WHISPER_REPO_PRECISE, log, probe_audio
+from common import (CACHE, FFMPEG, PY, UPLOADS, WHISPER_REPO, WHISPER_REPO_PRECISE, NoAudio, finish, log, probe,
+                    probe_audio, run_tool, spawn)
 
 HERE = Path(__file__).resolve().parent
 PCT = re.compile(r"(\d{1,3})%\|")
@@ -33,7 +37,7 @@ PCT = re.compile(r"(\d{1,3})%\|")
 ProgressCb = Callable[[str, float], None]
 MIN_WORDS = 3   # sotto questa soglia la trascrizione della sola voce si considera fallita
 PAD = 0.5       # secondi di silenzio aggiunti ai bordi: le clip tagliate a metà parola confondono Whisper
-PIPELINE_VERSION = 2   # cambia la chiave della cache quando cambia la logica
+PIPELINE_VERSION = 3   # cambia la chiave della cache quando cambia la logica
 QUALITY = {   # "fast" = default; "precise" = modelli più grandi (più lenti, ~3 GB in più da scaricare)
     "fast": {"whisper": WHISPER_REPO, "demucs": "htdemucs", "demucs_x": 12},
     "precise": {"whisper": WHISPER_REPO_PRECISE, "demucs": "htdemucs_ft", "demucs_x": 48},
@@ -54,11 +58,17 @@ def ext_audio_path(upload_id: str) -> Optional[Path]:
     return None
 
 
+def audio_dir(audio: Path) -> Path:
+    """Cartella dei dati derivati da questo file audio (nome, dimensione e data: se la traccia cambia, cambia)."""
+    st = audio.stat()
+    return audio.parent / ("a_" + hashlib.sha1(f"{audio.name}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:10])
+
+
 def _run(cmd, env=None, on_pct: Optional[Callable[[float], None]] = None,
          timeout: Optional[float] = None) -> tuple[int, str]:
     """Esegue cmd, legge stderr (barre tqdm separate da \\r) e riporta la percentuale.
     Con timeout il processo viene terminato ('timeout dopo N s' in coda al log)."""
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
+    proc = spawn(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
     killed = threading.Event()
 
     def _kill():
@@ -90,6 +100,8 @@ def _run(cmd, env=None, on_pct: Optional[Callable[[float], None]] = None,
     finally:
         if timer:
             timer.cancel()
+        proc.stderr.close()
+        finish(proc)
     if killed.is_set():
         tail += f"\ntimeout dopo {int(timeout or 0)} s"
     return proc.returncode, tail
@@ -100,19 +112,22 @@ def _last_line(tail: str) -> str:
     return lines[-1].strip() if lines else ""
 
 
-def extract_wav(src: Path, dst: Path) -> None:
+def extract_wav(src: Path, dst: Path, seconds: float = 0) -> None:
+    """Audio di src in WAV, allineato al tempo 0 del video (se la traccia parte dopo, prima c'è silenzio: altrimenti i
+    sottotitoli sarebbero in anticipo). seconds > 0 = solo l'inizio."""
     try:
         probe_audio(src)
-    except ValueError:
+    except NoAudio:
         raise RuntimeError("Il video non ha una traccia audio: carica la canzone in \"Carica Audio\" e riprova.")
     except Exception:
         pass   # ffprobe in difficoltà: decide ffmpeg qui sotto
     tmp = dst.with_name(dst.stem + ".part.wav")
-    r = subprocess.run([FFMPEG, "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(src), "-vn", "-ac", "2",
-                        "-ar", "44100", "-c:a", "pcm_s16le", str(tmp)], capture_output=True, text=True)
-    if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size < 1000:
+    rc, err = run_tool([FFMPEG, "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(src), "-vn",
+                        "-af", "aresample=async=1:first_pts=0", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le",
+                        *(["-t", f"{seconds:.3f}"] if seconds > 0 else []), str(tmp)], timeout=600)
+    if rc != 0 or not tmp.exists() or tmp.stat().st_size < 1000:
         tmp.unlink(missing_ok=True)
-        raise RuntimeError("Estrazione dell'audio non riuscita (ffmpeg): " + (r.stderr.strip()[-300:] or f"rc={r.returncode}"))
+        raise RuntimeError("Estrazione dell'audio non riuscita (ffmpeg): " + (err.strip()[-300:] or f"rc={rc}"))
     tmp.replace(dst)
 
 
@@ -129,15 +144,21 @@ def separate_vocals(wav: Path, outdir: Path, on_pct: Callable[[float], None],
     fallisce sempre (conv1d > 65536 canali) e il tentativo costa tempo e RAM."""
     voc = outdir / model / "vocals.wav"
     voc.unlink(missing_ok=True)
+    part = outdir / "part"   # si sposta solo il risultato completo: una separazione interrotta non si riusa mai
     secs = _audio_seconds(wav)
     cmd = [PY, "-m", "demucs.separate", "-n", model, "--two-stems=vocals", "-d", "cpu",
-           "-o", str(outdir), "--filename", "{stem}.{ext}", str(wav)]
+           "-o", str(part), "--filename", "{stem}.{ext}", str(wav)]
     # M1 su CPU: ~2-4x la durata; margine ampio (e download dei pesi al primo uso)
     # (htdemucs_ft = 4 modelli: ~4x)
-    rc, tail = _run(cmd, on_pct=on_pct, timeout=max(600 if x <= 12 else 1800, secs * x))
-    if rc == 0 and voc.exists() and voc.stat().st_size > 1000:
-        return voc, "cpu", ""
-    voc.unlink(missing_ok=True)
+    try:
+        rc, tail = _run(cmd, on_pct=on_pct, timeout=max(600 if x <= 12 else 1800, secs * x))
+        done = part / model / "vocals.wav"
+        if rc == 0 and done.exists() and done.stat().st_size > 1000:
+            voc.parent.mkdir(parents=True, exist_ok=True)
+            done.replace(voc)
+            return voc, "cpu", ""
+    finally:
+        shutil.rmtree(part, ignore_errors=True)
     log(f"Demucs fallito ({wav}): rc={rc}\n{tail[-1500:]}")
     return None, "", _last_line(tail) or f"rc={rc}"
 
@@ -199,7 +220,7 @@ def whisper(audio: Path, language: str, out_json: Path, on_pct: Callable[[float]
     msg = errors[-1]
     if not attempts[0] and re.search(r"connect|resolve|network|offline|timed? ?out|SSL|HTTP", msg, re.I):
         msg = ("modello Whisper non scaricato e nessuna connessione: collegati a internet una volta "
-               "(o riesegui \"Installa ReelFX.command\"). Dettaglio: " + msg)
+               "(o riesegui l'installazione). Dettaglio: " + msg)
     raise RuntimeError("Trascrizione (Whisper) non riuscita: " + msg)
 
 
@@ -216,11 +237,11 @@ def prepare_for_whisper(src: Path, dst: Path, pad: float = PAD) -> Path:
     ms = int(pad * 1000)
     af = f"highpass=f=70,loudnorm=I=-16:TP=-1.5:LRA=11,adelay={ms}:all=1,apad=pad_dur={pad}"
     tmp = dst.with_name(dst.stem + ".part.wav")
-    r = subprocess.run([FFMPEG, "-y", "-v", "error", "-i", str(src), "-af", af, "-ac", "1", "-ar", "16000",
-                        "-c:a", "pcm_s16le", str(tmp)], capture_output=True, text=True)
-    if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size < 1000:
+    rc, err = run_tool([FFMPEG, "-y", "-v", "error", "-i", str(src), "-af", af, "-ac", "1", "-ar", "16000",
+                        "-c:a", "pcm_s16le", str(tmp)], timeout=600)
+    if rc != 0 or not tmp.exists() or tmp.stat().st_size < 1000:
         tmp.unlink(missing_ok=True)
-        log(f"Preparazione audio per Whisper non riuscita ({src}): {r.stderr.strip()[-300:]}")
+        log(f"Preparazione audio per Whisper non riuscita ({src}): {err.strip()[-300:]}")
         raise RuntimeError("preparazione audio non riuscita")
     tmp.replace(dst)
     return dst
@@ -248,9 +269,15 @@ def transcribe(upload_id: str, language: str, progress: ProgressCb, lyrics: str 
     """lyrics = testo scritto dall'utente (modalità Start: guida Whisper); vocab = parole/nomi ricorrenti
     dell'utente; quality = "fast" | "precise"."""
     q = QUALITY.get(quality, QUALITY["fast"])
+    src = source_path(upload_id)
+    if src is None:
+        raise RuntimeError("Video non trovato: ricaricalo")
+    ext = ext_audio_path(upload_id)
+    audio = ext or src
+    d = audio_dir(audio)
     prompt = tx.build_prompt(language, lyrics, vocab or [])
     vocab_text = tx.vocab_line(vocab or [])
-    key = hashlib.sha1(json.dumps([PIPELINE_VERSION, quality, prompt], ensure_ascii=False).encode()).hexdigest()[:10]
+    key = hashlib.sha1(json.dumps([PIPELINE_VERSION, quality, prompt, d.name], ensure_ascii=False).encode()).hexdigest()[:10]
     cache_f = CACHE / f"{upload_id}_{language}_{key}.json"
     if cache_f.exists():
         try:
@@ -260,10 +287,7 @@ def transcribe(upload_id: str, language: str, progress: ProgressCb, lyrics: str 
         except Exception:
             cache_f.unlink(missing_ok=True)
 
-    src = source_path(upload_id)
-    if src is None:
-        raise RuntimeError("Video non trovato sul server: ricaricalo")
-    d = UPLOADS / upload_id
+    d.mkdir(parents=True, exist_ok=True)
     timings = {}
     warnings = []
 
@@ -271,7 +295,9 @@ def transcribe(upload_id: str, language: str, progress: ProgressCb, lyrics: str 
     progress("Estrazione audio", 0.0)
     wav = d / "audio.wav"
     if not wav.exists():
-        extract_wav(ext_audio_path(upload_id) or src, wav)
+        # la canzone separata parte con il video: oltre la fine del video non serve (e costerebbe minuti di analisi)
+        secs = probe(src)["duration"] if ext else 0
+        extract_wav(audio, wav, secs + 1 if secs > 0 else 0)
     duration = _audio_seconds(wav)
     timings["audio_s"] = round(time.time() - t0, 1)
     progress("Estrazione audio", 0.04)

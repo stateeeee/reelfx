@@ -7,7 +7,7 @@ const $ = (s) => document.querySelector(s);
 let tl, track, ruler, head, scroller, inner, zoomEl, drag = null;
 let zoom = 1;   // 1 = tutta la durata visibile; come in Premiere, lo slider allarga la timeline
 const MIN = 0.2;
-const dur = () => state.video?.duration || 0;
+const dur = () => (isFinite(state.video?.duration) ? state.video.duration : 0);
 const timeAt = (clientX) => { const r = track.getBoundingClientRect(); return Math.max(0, Math.min(dur(), (clientX - r.left) / r.width * dur())); };
 
 export function initTimeline() {
@@ -110,6 +110,7 @@ function onDown(e) {
   if (el) {
     const b = getBlock(el.dataset.id); if (!b) return;
     select(b.id, { seek: true });
+    if (state.exporting) return;   // durante l'export si può guardare, non spostare
     const mode = e.target.dataset.h === 'l' ? 'l' : e.target.dataset.h === 'r' ? 'r' : 'move';
     // bordo condiviso: se il vicino è attaccato (blocchi contigui, come dopo Auto) il suo bordo si sposta insieme
     const o = neighbours(b.id);

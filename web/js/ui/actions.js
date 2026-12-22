@@ -14,6 +14,16 @@ let lastKey = null, lastPush = 0;
 let gesture = null;   // durante un trascinamento nella timeline tutte le modifiche sono un solo passo
 export function setGesture(g) { gesture = g; }
 const locked = () => !!(state.busy || state.exporting);
+/** Durante l'export i sottotitoli non si toccano: i frame si disegnano dallo stato attuale. */
+function frozen() {
+  if (state.exporting) notify('Export in corso: aspetta la fine, o annullalo, prima di modificare.', 'warn');
+  return state.exporting;
+}
+/** Conferma il campo in cui si sta scrivendo prima di cambiare selezione: altrimenti il testo di un blocco finirebbe in quello nuovo. */
+function commitField() {
+  const el = document.activeElement;
+  if (el && /^(INPUT|TEXTAREA)$/.test(el.tagName)) el.blur();
+}
 export function checkpoint(key = null) {
   const now = Date.now();
   if (key && key === lastKey && hist.length && now - lastPush < 1500) { lastPush = now; return; }
@@ -40,12 +50,14 @@ export function undo() {
 export function syncText() { state.text = state.blocks.map((b) => b.text).join(', '); emit('text'); }
 
 export function setBlocks(arr, { snapshot = true } = {}) {
+  if (frozen()) return;
   if (snapshot) checkpoint();
   state.blocks = arr;
   if (!arr.some((b) => b.id === state.selectedId)) state.selectedId = null;
   emit('blocks'); emit('selection'); saveSoon();
 }
 export function select(id, { seek = false } = {}) {
+  if (id !== state.selectedId) commitField();
   state.selectedId = id;
   emit('selection');
   const b = getBlock(id);
@@ -54,23 +66,25 @@ export function select(id, { seek = false } = {}) {
 export function updateBlock(id, patch) {
   const b = getBlock(id); if (!b) return;
   if (Object.keys(patch).every((k) => b[k] === patch[k])) return;   // nessun cambiamento: niente passo di annulla
+  if (frozen()) return;
   checkpoint(gesture || `block:${id}:${Object.keys(patch).join()}`);
   Object.assign(b, patch);
   emit('blocks'); saveSoon();
 }
 export function setBlockText(id, text) {
-  text = String(text).replace(/[,\n]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!text) return false;
+  text = String(text).normalize('NFC').replace(/[,\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!text || frozen()) return false;
   const old = getBlock(id);
   if (old && old.text !== text) learn(old.text, text);
   updateBlock(id, { text }); syncText();
   return true;
 }
 export function deleteBlock(id) {
+  if (frozen()) return;
   setBlocks(state.blocks.filter((b) => b.id !== id)); syncText();
 }
 export function clearBlocks() {
-  if (!state.blocks.length) return;
+  if (!state.blocks.length || frozen()) return;
   setBlocks([]);
   notify('Sottotitoli eliminati (⌘Z / Ctrl+Z per recuperarli).', 'ok');
 }
@@ -85,7 +99,7 @@ function setSetting(patch, gestureKey) {
   const b = getBlock(state.selectedId);
   if (b) updateBlock(b.id, patch);
   else {
-    if (Object.keys(patch).every((k) => state[k] === patch[k] && state.blocks.every((x) => x[k] == null))) return;
+    if (Object.keys(patch).every((k) => state[k] === patch[k] && state.blocks.every((x) => x[k] == null)) || frozen()) return;
     checkpoint(gestureKey);
     for (const k of Object.keys(patch)) { state[k] = patch[k]; for (const x of state.blocks) x[k] = null; }
     emit('blocks'); saveSoon();
@@ -99,11 +113,12 @@ export const setFine = (key, v) => setSetting({ [key]: v }, 'fine:' + key);
 /** Opacità globali (key: 'videoOpacity' | 'textOpacity', 0..100): valgono per tutto il reel, anche nell'export. */
 export function setOpacity(key, v) {
   v = Math.max(0, Math.min(100, Math.round(v)));
-  if (state[key] === v) return;
+  if (state[key] === v || frozen()) return;
   checkpoint('op:' + key);
   state[key] = v; emit('settings'); saveSoon();
 }
 export function setSelectedTemplate(id) { state.selectedTemplate = id; emit('settings'); saveSoon(); }
-export function setText(t) { if (t === state.text) return; checkpoint('text'); state.text = t; emit('settings'); saveSoon(); }
+/** key null = passo di annulla a sé (Elimina, Importa script); la digitazione continua è un passo solo. */
+export function setText(t, key = 'text') { if (t === state.text) return; checkpoint(key); state.text = t; emit('settings'); saveSoon(); }
 export function setLanguage(l) { state.language = l; emit('settings'); saveSoon(); }
 export { notify };

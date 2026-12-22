@@ -9,6 +9,11 @@ import json
 import sys
 
 
+def _joins(raw, words):
+    """True se la parola continua la precedente (Whisper separa le parole con uno spazio iniziale)."""
+    return bool(words) and not raw[:1].isspace()
+
+
 def main():
     audio, out, lang, repo = sys.argv[1:5]
     opts = {}
@@ -32,10 +37,11 @@ def main():
     for seg in res.get("segments", []):
         words = []
         for w in seg.get("words", []) or []:
-            txt = (w.get("word") or "").strip()
+            raw = w.get("word") or ""
+            txt = raw.strip()
             if not txt:
                 continue
-            words.append({"word": txt, "start": round(max(0.0, float(w["start"]) - pad), 3),
+            words.append({"word": txt, "join": _joins(raw, words), "start": round(max(0.0, float(w["start"]) - pad), 3),
                           "end": round(max(0.0, float(w["end"]) - pad), 3),
                           "prob": round(float(w.get("probability", 0.0)), 3)})
         segments.append({"text": (seg.get("text") or "").strip(),
@@ -89,10 +95,11 @@ def main_win(audio, out, lang, repo, opts, pad):
     for seg in segs:
         words = []
         for w in seg.words or []:
-            txt = (w.word or "").strip()
+            raw = w.word or ""
+            txt = raw.strip()
             if not txt:
                 continue
-            words.append({"word": txt, "start": round(max(0.0, float(w.start) - pad), 3),
+            words.append({"word": txt, "join": _joins(raw, words), "start": round(max(0.0, float(w.start) - pad), 3),
                           "end": round(max(0.0, float(w.end) - pad), 3),
                           "prob": round(float(w.probability), 3)})
         segments.append({"text": (seg.text or "").strip(),

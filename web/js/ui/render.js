@@ -8,10 +8,19 @@ const errors = new Set();
 const warmed = new Set();
 let warmCv = null;
 
-export function resetRenderCache() { cache.clear(); slotCounts = null; warmed.clear(); }
+export function resetRenderCache() { cache.clear(); holding.clear(); slotCounts = null; warmed.clear(); }
 function slotCount(tid) {
   if (!slotCounts) slotCounts = new Map(deps.engine.getTemplates().map((t) => [t.id, t.slotCount]));
   return slotCounts.get(tid) || 1;
+}
+/** Toglie le istanze dei blocchi eliminati. */
+function prune() {
+  const ids = new Set(state.blocks.map((b) => b.id));
+  for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id);
+}
+const holding = new Map();   // blockId -> istanza con immagini in memoria: solo i blocchi visibili adesso
+function releaseIdle(active) {
+  for (const [id, inst] of holding) if (!active.some((b) => b.id === id)) { deps.engine.releaseImages?.(inst); holding.delete(id); }
 }
 export function getEntry(b) {
   const key = b.templateId + '|' + b.text;
@@ -20,6 +29,7 @@ export function getEntry(b) {
     const pieces = deps.layout.splitPieces(b.text, slotCount(b.templateId));
     e = { key, inst: deps.engine.createInstance(b.templateId, pieces, { seed: b.seed }), pl: new Map() };
     cache.set(b.id, e);
+    if (cache.size > state.blocks.length + 20) prune();
   }
   return e;
 }
@@ -56,15 +66,21 @@ function safe(b, fn) {
     return null;
   }
 }
-/** Disegna i sottotitoli attivi al tempo t (secondi video) su ctx di dimensione fw×fh. quality: 'preview' (schermo) | 'final' (export). */
+/** Disegna i sottotitoli attivi al tempo t (secondi video) su ctx di dimensione fw×fh. quality: 'preview' (schermo) | 'final' (export).
+ *  Un errore del motore nell'anteprima salta il blocco; in 'final' ferma tutto: un export senza un sottotitolo non deve passare inosservato. */
 export function drawOverlay(ctx, fw, fh, t, quality = 'preview') {
-  for (const b of activeBlocks(t)) {
-    safe(b, () => {
+  const active = activeBlocks(t);
+  releaseIdle(active);
+  for (const b of active) {
+    const draw = () => {
       const e = getEntry(b), pl = placementOf(b, fw, fh);
+      holding.set(b.id, e.inst);
       ctx.save();
       deps.engine.drawInstance(ctx, e.inst, t - b.start, b.end - b.start, pl, { quality });
       ctx.restore();
-    });
+    };
+    if (quality !== 'final') { safe(b, draw); continue; }
+    try { draw(); } catch (err) { throw new Error(`il sottotitolo "${b.text}" non si riesce a disegnare: ${err.message}`); }
   }
 }
 /** Come drawOverlay, ma con l'opacità globale dei sottotitoli (slider Opacità › Text): sotto 100 i blocchi vengono disegnati
@@ -99,6 +115,7 @@ export function warmOne(t, fw, fh, horizon = Infinity) {
       c.clearRect(0, 0, fw, fh); c.save();
       deps.engine.drawInstance(c, e.inst, Math.min(0.4, D * 0.5), D, pl, { quality: 'preview' });
       c.restore();
+      if (!holding.has(b.id)) deps.engine.releaseImages?.(e.inst);
     });
     return true;
   }

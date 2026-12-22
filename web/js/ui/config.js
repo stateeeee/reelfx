@@ -9,9 +9,11 @@ import { ASPECTS, aspectSize, ratioSvg } from './aspects.js';
 import { setAudioFile, removeAudio, drawWave } from './audio.js';
 import { extractScriptText } from './import-script.js';
 import * as vocab from './vocab.js';
+import { REOPEN, REINSTALL } from './platform.js';
 
 const $ = (s) => document.querySelector(s);
 const MODE_KEY = 'reelfx:mode';
+const MAX_TEXT = 20000;   // caratteri importabili: oltre, l'elenco delle frasi bloccherebbe la pagina
 let mode = (() => { try { return localStorage.getItem(MODE_KEY) === 'auto' ? 'auto' : 'manual'; } catch (_) { return 'manual'; } })();
 let thumbUrl = null, waveUrl = null, gridKey = '';
 let ctx = null;   // { setAspect, go, view }
@@ -45,7 +47,8 @@ export function initConfig(context) {
   $('#cfgQuality').addEventListener('change', (e) => { vocab.set({ quality: e.target.value }); refresh(); });
   $('#cfgVocab').addEventListener('input', (e) => vocab.set({ vocab: e.target.value }));
   $('#cfgResetCorr').addEventListener('click', () => { vocab.resetCorrections(); refresh(); });
-  $('#cfgClearText').addEventListener('click', () => { A.setText(''); $('#cfgTxt').value = ''; renderChips(); $('#cfgTxt').focus(); });
+  $('#cfgClearText').addEventListener('click', () => replaceText(''));
+  $('#cfgCancel').addEventListener('click', () => state.busy?.cancel?.());
   const txtIn = $('#txtFileInput');
   $('#cfgImport').addEventListener('click', () => txtIn.click());
   txtIn.addEventListener('change', async () => { const f = txtIn.files[0]; txtIn.value = ''; if (f) await importText(f); });
@@ -61,6 +64,17 @@ export function initConfig(context) {
 
 export function stopPreview() { const el = $('#cfgAudioEl'); if (el && !el.paused) el.pause(); }
 
+/** Sostituisce tutto il testo come se fosse digitato: ⌘Z / Ctrl+Z nella casella lo riporta com'era. */
+function replaceText(t) {
+  const ta = $('#cfgTxt');
+  const visible = mode === 'manual' && ctx.view() === 'config';
+  if (visible) { ta.focus(); ta.select(); }
+  A.setText(t, null);
+  if (visible) document.execCommand(t ? 'insertText' : 'delete', false, t);
+  if (ta.value !== t) ta.value = t;   // casella non visibile: niente annulla del browser
+  renderChips();
+}
+
 /** Importa lo script da .txt/.md/.pdf/.docx: ogni riga diventa una frase (le virgole restano separatori). */
 export async function importText(file) {
   const e = ((file.name.match(/\.([^.]+)$/) || [, ''])[1]).toLowerCase();
@@ -69,8 +83,10 @@ export async function importText(file) {
     let t = await extractScriptText(file);
     if (!['pdf', 'docx'].includes(e)) t = t.replace(/^#+\s*/gm, '').replace(/[*_`>]/g, '');
     t = t.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join(',\n');
-    A.setText(t); $('#cfgTxt').value = t; renderChips();
-    notify(`Testo importato da ${file.name}.`, 'ok');
+    if (!t) { notify(`In ${file.name} non c'è testo da importare (se è un PDF scansionato contiene solo immagini).`, 'warn'); return; }
+    const cut = t.length > MAX_TEXT;
+    replaceText(cut ? t.slice(0, MAX_TEXT) : t);
+    notify(cut ? `${file.name} è molto lungo: importati i primi ${MAX_TEXT.toLocaleString('it')} caratteri.` : `Testo importato da ${file.name}.`, cut ? 'warn' : 'ok');
   } catch (err) { notify(errMsg(err), 'error'); }
 }
 
@@ -168,7 +184,7 @@ function refresh() {
   }
   const sOk = state.serverOk;
   $('#cfgRunAuto').disabled = busy || !v;   // con il server spento resta cliccabile: lo ricerca e spiega cosa fare
-  $('#cfgRunAuto').title = !v ? 'Carica prima un video' : sOk === false ? 'Il motore AI locale non risponde: avvia "Avvia ReelFX.command"' : '';
+  $('#cfgRunAuto').title = !v ? 'Carica prima un video' : sOk === false ? `Il motore AI locale non risponde: ${REOPEN}` : '';
   $('#cfgBusy').hidden = !busy;
   if (busy) {
     $('#cfgBusyLabel').textContent = state.busy.label;
@@ -176,6 +192,7 @@ function refresh() {
     fill.classList.toggle('indet', p == null);
     if (p != null) fill.style.width = Math.round(p * 100) + '%';
     $('#cfgBusyPct').textContent = p == null ? '' : Math.round(p * 100) + '%';
+    $('#cfgCancel').hidden = !state.busy.cancel;
   }
   const m = $('#cfgMsg'); m.hidden = !state.msg; m.textContent = state.msg ? state.msg.text : ''; m.className = 'info-glass-box msg ' + (state.msg ? state.msg.kind : '');
   // export
@@ -192,8 +209,8 @@ function refresh() {
   const h = state.health;
   const miss = sOk && h ? ['ffmpeg', 'demucs', 'whisper'].filter((k) => !h[k]) : [];
   $('#cfgServerLine').textContent = sOk == null ? 'Motore AI locale: verifica…'
-    : sOk === false ? 'Motore AI locale spento: anteprima ed editing funzionano; per Ai Analysis, sincronizzazione ed export MP4 avvia "Avvia ReelFX.command" (la pagina se ne accorge da sola).'
-      : miss.length ? `Motore AI locale attivo, ma manca: ${miss.join(', ')} (riesegui "Installa ReelFX.command").`
+    : sOk === false ? `Motore AI locale spento: anteprima ed editing funzionano; per Ai Analysis, sincronizzazione ed export MP4 ${REOPEN}.`
+      : miss.length ? `Motore AI locale attivo, ma manca: ${miss.join(', ')} (${REINSTALL}).`
         : h && h.whisperModel === false ? 'Motore AI locale attivo · il modello Whisper (~1.6 GB) verrà scaricato al primo Auto.'
           : '';
 }

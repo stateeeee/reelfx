@@ -100,5 +100,186 @@ class EncodeTest(unittest.TestCase):
                 self.assertTrue(90 <= c <= 110, right)
 
 
+# ---------------------------------------------------------------- aggiunte: colori, frame, salvataggio, ffmpeg
+import threading  # noqa: E402
+import unicodedata  # noqa: E402
+from unittest import mock  # noqa: E402
+
+import common  # noqa: E402
+
+
+class TmpCase(unittest.TestCase):
+    """Cartella temporanea e registro degli errori deviato lì."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="reelfx-test-exp-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.patch(common, "LOG", self.tmp / "reelfx.log")
+        common.CANCEL.clear()
+        self.addCleanup(common.CANCEL.clear)
+
+    def patch(self, obj, name, value):
+        p = mock.patch.object(obj, name, value)
+        p.start()
+        self.addCleanup(p.stop)
+
+
+class SourceFiltersTest(TmpCase):
+    def filters(self, **v):
+        return export.source_filters(v, self.tmp)
+
+    def test_plain_and_matrix(self):
+        self.assertEqual(self.filters(color_space="bt709", color_transfer="bt709", height=1080, codec_name="h264"), ("", ""))
+        self.assertEqual(self.filters(height=1080, codec_name="h264"), ("", ":in_color_matrix=bt709"))
+        self.assertEqual(self.filters(height=480, codec_name="h264"), ("", ""))
+        self.assertEqual(self.filters(height=1080, codec_name="vp9"), ("", ""))
+
+    def test_non_square_pixels(self):
+        pre, _ = self.filters(sample_aspect_ratio="4:3", color_space="bt709", height=576)
+        self.assertIn("scale=trunc(iw*sar/2)*2:ih", pre)
+        self.assertIn("setsar=1,", pre)
+
+
+class HdrCurveTest(unittest.TestCase):
+    def gray(self, v, transfer="arib-std-b67"):
+        return [c * 255 for c in export._hdr_to_sdr(transfer, (v, v, v))]
+
+    def test_hlg_points(self):
+        for v, want, tol in ((0.0, 0, 0.5), (0.5, 99, 2), (0.75, 189, 3), (1.0, 255, 1)):
+            for c in self.gray(v):
+                self.assertAlmostEqual(c, want, delta=tol, msg=v)
+
+    def test_gray_stays_gray(self):
+        for transfer in ("arib-std-b67", "smpte2084"):
+            for v in (0.1, 0.4, 0.6, 0.9):
+                g = self.gray(v, transfer)
+                self.assertLess(max(g) - min(g), 0.2, (transfer, v, g))
+
+
+class FirstFrameTest(TmpCase):
+    def frames(self, *idx):
+        d = Path(tempfile.mkdtemp(dir=self.tmp))
+        for i in idx:
+            (d / f"f_{i}.png").touch()
+        return d
+
+    def test_rules(self):
+        self.assertEqual(export._first_frame(self.frames(0, 1, 2), 3), 0)
+        self.assertEqual(export._first_frame(self.frames(1, 2, 3), None), 1)
+        for d, expected in ((self.frames(0, 2), None), (self.frames(0, 1), 3), (self.frames(), None)):
+            with self.assertRaisesRegex(RuntimeError, "frame"):
+                export._first_frame(d, expected)
+
+
+class SafeNameTest(unittest.TestCase):
+    def test_names(self):
+        self.assertEqual(export.safe_name(unicodedata.normalize("NFD", "perché città")), "perché città")
+        long = export.safe_name("é" * 500)
+        self.assertTrue(0 < len(long.encode("utf-8")) <= 150)
+        self.assertEqual(export.safe_name("🔥🔥🔥"), "video")
+        self.assertNotIn("/", export.safe_name("../../a/b"))
+
+
+class PublishTest(TmpCase):
+    def setUp(self):
+        super().setUp()
+        self.exports = self.tmp / "export"
+        self.exports.mkdir()
+        self.patch(export, "EXPORTS", self.exports)
+
+    def mp4(self, data):
+        p = self.tmp / "out.mp4"
+        p.write_bytes(data)
+        return p
+
+    def test_never_overwrites(self):
+        self.patch(export, "OUT_DIR", self.tmp / "Movies" / "ReelFX")
+        a, _, warn = export._publish(self.mp4(b"uno"), "x")
+        b, _, _ = export._publish(self.mp4(b"due"), "x")
+        self.assertIsNone(warn)
+        self.assertEqual((a.name, b.name), ("x.mp4", "x_2.mp4"))
+        self.assertEqual((a.read_bytes(), b.read_bytes()), (b"uno", b"due"))
+
+    def test_unwritable_folder_keeps_file(self):
+        (self.tmp / "file").write_bytes(b"")
+        self.patch(export, "OUT_DIR", self.tmp / "file" / "ReelFX")   # sotto un file: non si può creare
+        out, label, warn = export._publish(self.mp4(b"uno"), "x")
+        self.assertEqual((out, label), (self.exports / "x.mp4", ""))
+        self.assertTrue(warn)
+        self.assertEqual(out.read_bytes(), b"uno")
+
+
+class EncodeRunnerTest(TmpCase):
+    """_encode con un comando finto al posto di ffmpeg."""
+
+    def run_code(self, code):
+        export._encode([sys.executable, "-c", code], self.tmp, 10, lambda *a: None)
+
+    def test_huge_stderr(self):
+        noisy = "import sys; sys.stderr.write('riga di errore\\n' * 80000); print('frame=1'); "
+        self.run_code(noisy)
+        with self.assertRaisesRegex(RuntimeError, "ultima riga"):
+            self.run_code(noisy + "sys.stderr.write('ultima riga'); sys.exit(1)")
+
+    def test_stall(self):
+        self.patch(export, "STALL", 1)
+        with self.assertRaisesRegex(RuntimeError, "bloccato"):
+            self.run_code("import time; time.sleep(30)")
+
+    def test_cancel(self):
+        def cancel():
+            common.CANCEL.set()
+            common.kill_children()
+        t = threading.Timer(0.3, cancel)
+        t.start()
+        self.addCleanup(t.join)
+        with self.assertRaises(common.Cancelled):
+            self.run_code("import time; time.sleep(30)")
+
+
+def _hdr_encoder():
+    """Argomenti per creare una sorgente HLG a 10 bit, o None se ffmpeg non ha un codificatore adatto."""
+    if not HAVE_FFMPEG:
+        return None
+    names = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+    if " libx265 " in names:
+        return ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params",
+                "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc"]
+    if " libvpx-vp9 " in names:
+        return ["-c:v", "libvpx-vp9", "-profile:v", "2", "-deadline", "realtime", "-b:v", "1M"]
+    return None
+
+
+HDR_ENCODER = _hdr_encoder()
+
+
+@unittest.skipUnless(HDR_ENCODER, "serve ffmpeg con libx265 o libvpx-vp9")
+class HdrExportTest(TmpCase):
+    def test_hlg_source_becomes_bt709(self):
+        src = self.tmp / "source.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=0x808080:s=128x96:r=10:d=0.5",
+                        "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc",
+                        *HDR_ENCODER, "-color_primaries", "bt2020", "-color_trc", "arib-std-b67",
+                        "-colorspace", "bt2020nc", str(src)], check=True)
+        self.assertEqual(common.video_stream(common.ffprobe(src)).get("color_transfer"), "arib-std-b67")
+        self.patch(export, "EXPORTS", self.tmp / "export")
+        self.patch(export, "OUT_DIR", self.tmp / "out")
+        self.patch(export, "source_path", lambda uid: src)
+        self.patch(export, "ext_audio_path", lambda uid: None)
+        frames = export.frames_dir("job")
+        frames.mkdir(parents=True)
+        for i in range(5):
+            png_rgba(frames / f"f_{i}.png", 128, 96, lambda x: (0, 0, 0, 0))
+        params = {"id": "x", "width": 128, "height": 96, "fps": 10, "duration": 0.5}
+        res = export.run_export("job", params, "hdr.mov", lambda *a: None, 5)
+        out = Path(res["path"])
+        v = common.video_stream(common.ffprobe(out))
+        self.assertEqual((v.get("color_space"), v.get("color_transfer"), v.get("color_primaries")),
+                         ("bt709", "bt709", "bt709"))
+        for c in frame_rgb(out, 0.2, 64, 48):
+            self.assertAlmostEqual(c, 99, delta=4)
+        self.assertFalse((self.tmp / "export" / "job").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

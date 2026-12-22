@@ -150,7 +150,7 @@
         <div class="helper-row"><span>Correzioni imparate: <strong id="cfgCorrCount">0</strong></span><button type="button" class="btn-glass" id="cfgResetCorr">Azzera</button></div>
       </div>
       <div id="cfgBusy" hidden style="display: flex; flex-direction: column; gap: 8px;">
-        <div class="helper-row"><span id="cfgBusyLabel">…</span><strong id="cfgBusyPct"></strong></div>
+        <div class="helper-row"><span id="cfgBusyLabel">…</span><strong id="cfgBusyPct" class="grow"></strong><button type="button" class="btn-glass sm" id="cfgCancel" hidden>Annulla</button></div>
         <div class="progress-track"><div class="progress-fill" id="cfgBusyFill"></div></div>
       </div>
       <div id="cfgMsg" class="info-glass-box msg" hidden></div>
@@ -222,7 +222,7 @@
     <aside id="panel" class="glass-card">
       <div id="msgBar" class="msg" hidden></div>
       <div id="serverBanner" class="banner" hidden>
-        <b>Server non raggiungibile.</b> Puoi comunque modificare e vedere l'anteprima, ma Auto, l'allineamento all'audio e l'esportazione non sono disponibili.
+        <b>Server non raggiungibile.</b> Puoi comunque modificare e vedere l'anteprima, ma Ai Analysis, l'allineamento all'audio e l'esportazione non sono disponibili.
         <button id="btnRetry" type="button" class="btn-glass sm">Riprova</button>
       </div>
 
@@ -272,10 +272,11 @@
           <button id="btnPreview" type="button" class="btn-black" disabled>Anteprima</button>
           <button id="btnExport" type="button" class="btn-black" disabled>Export .mp4</button>
         </div>
-        <div id="shortcutBox" class="shortcut-box" hidden><b>Timeline shortcut:</b> Spazio = play/pausa · ←/→ = sposta · doppio clic sul testo = modifica · Esc = deseleziona · Canc = elimina blocco · ⌘Z = annulla</div>
+        <div id="shortcutBox" class="shortcut-box" hidden><b>Timeline shortcut:</b> Spazio = play/pausa · ←/→ = sposta · doppio clic sul testo = modifica · Esc = deseleziona · Canc = elimina blocco · ⌘Z (Ctrl+Z su Windows) = annulla</div>
         <div id="autoStatus" hidden><span id="autoLabel"></span><progress id="autoProg" max="1"></progress></div>
         <progress id="expProg" max="1" hidden></progress>
         <div id="expStatus" class="small"></div>
+        <button id="btnCancel" type="button" class="btn-glass sm" hidden>Annulla</button>
         <a id="expLink" hidden>Scarica</a>
       </div>
     </aside>

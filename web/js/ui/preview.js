@@ -1,7 +1,7 @@
 // Anteprima "social": il fotogramma fermo sulla timeline (video + sottotitoli, qualità finale) dentro una schermata
 // in stile Instagram, per tutti i formati. Reels = schermo intero 9:16 (i formati non verticali hanno le bande nere,
 // come nell'app); Feed = post con media ritagliato tra 4:5 e 1.91:1, come fa Instagram.
-import { state } from './state.js';
+import { state, notify } from './state.js';
 import { renderFrame } from './stage.js';
 
 const $ = (s) => document.querySelector(s);
@@ -69,6 +69,7 @@ function render() {
   for (const b of document.querySelectorAll('#igMode button')) b.classList.toggle('on', b.dataset.v === mode);
 }
 export function closePreview() {
+  if ($('#igModal').hidden) return;
   $('#igModal').hidden = true;
   $('#igPhone').innerHTML = '';
   if (imgUrl) { URL.revokeObjectURL(imgUrl); imgUrl = null; }
@@ -87,6 +88,9 @@ function init() {
 }
 export async function openPreview() {
   if (!state.video) return;
+  try { await showPreview(); } catch (e) { notify('Anteprima non riuscita: ' + e.message, 'error'); }
+}
+async function showPreview() {
   if (!inited) init();
   // il fotogramma a piena risoluzione, poi ridotto (lato lungo 1440) per non appesantire la pagina
   const full = renderFrame(state.W, state.H);
@@ -96,7 +100,7 @@ export async function openPreview() {
     cv = document.createElement('canvas'); cv.width = Math.round(full.width * k); cv.height = Math.round(full.height * k);
     const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(full, 0, 0, cv.width, cv.height);
   }
-  const blob = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.92));
+  const blob = await new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error('memoria insufficiente'))), 'image/jpeg', 0.92));
   if (imgUrl) URL.revokeObjectURL(imgUrl);
   imgUrl = URL.createObjectURL(blob);
   mode = state.W / state.H <= 0.62 ? 'reel' : 'feed';

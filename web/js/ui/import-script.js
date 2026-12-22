@@ -1,8 +1,12 @@
 // Estrazione del testo da file script: .txt/.md, .docx (ZIP+XML in JS puro), .pdf (pdf.js caricato al bisogno).
 const ext = (f) => ((f.name || '').match(/\.([^.]+)$/) || [, ''])[1].toLowerCase();
 
+const MAX_FILE = 20e6, MAX_XML = 30e6;   // byte
+const userError = (msg) => Object.assign(new Error(msg), { userMessage: msg });
+
 export async function extractScriptText(file) {
   const e = ext(file);
+  if (file.size > MAX_FILE) throw new Error('Il file è troppo grande per essere un testo (max 20 MB).');
   try {
     if (e === 'docx') return await docxText(file);
     if (e === 'pdf') return await pdfText(file);
@@ -16,9 +20,14 @@ export async function extractScriptText(file) {
 
 // ---- DOCX ----
 async function inflateRaw(bytes) {
-  const ds = new DecompressionStream('deflate-raw');
-  const out = new Blob([bytes]).stream().pipeThrough(ds);
-  return new Uint8Array(await new Response(out).arrayBuffer());
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const parts = [];
+  let size = 0;
+  for (let r; !(r = await reader.read()).done;) {
+    parts.push(r.value); size += r.value.length;
+    if (size > MAX_XML) { reader.cancel().catch(() => {}); throw userError('Il documento è troppo grande.'); }   // anche un file piccolo può gonfiarsi a dismisura
+  }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
 }
 
 async function zipEntry(buf, wanted) {
@@ -80,7 +89,7 @@ async function pdfText(file) {
   let pdf;
   try { pdf = await task.promise; }
   catch (e) {
-    if (e && e.name === 'PasswordException') { const er = new Error(); er.userMessage = 'Il PDF è protetto da password.'; throw er; }
+    if (e && e.name === 'PasswordException') throw userError('Il PDF è protetto da password.');
     throw e;
   }
   const lines = [];
@@ -98,6 +107,7 @@ async function pdfText(file) {
         if (it.hasEOL) { lines.push(cur); cur = ''; lastY = null; }
       }
       if (cur) lines.push(cur);
+      if (lines.length > 5000) break;   // basta e avanza per un testo
     }
   } finally { task.destroy(); }
   return lines.join('\n');
