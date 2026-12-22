@@ -83,15 +83,25 @@ export function runAt(td, i) {
   return r;
 }
 
+// Un elemento per carattere visibile: per emoji composte, bandiere e segni combinanti servono i grafemi,
+// per tutto il resto resta Array.from (identico a prima).
+const COMPLEX = /[\p{M}\u200d\u{1f1e6}-\u{1f1ff}\u{1f3fb}-\u{1f3ff}\u{e0020}-\u{e007f}]/u;
+let segmenter = null;
+function splitChars(s, complex = COMPLEX.test(s)) {
+  if (!complex) return Array.from(s);
+  segmenter ||= new Intl.Segmenter();
+  return Array.from(segmenter.segment(s), (x) => x.segment);
+}
+
 export function displayText(td, str) {
   const s = str == null ? td.text : str;
   if (!td.runs) return td.allCaps ? s.toUpperCase() : s;
-  return Array.from(s).map((ch, i) => ((runAt(td, i).allCaps) ? ch.toUpperCase() : ch)).join('');
+  return splitChars(s).map((ch, i) => ((runAt(td, i).allCaps) ? ch.toUpperCase() : ch)).join('');
 }
 
 // Layout statico: posizioni dei caratteri (senza animatori)
 // chars: [{ch, x, y, adv, line, word, isSpace}], lines: [{i0, i1, width, xStart}]
-export function layoutText(td, s) {
+export function layoutText(td, s, complex) {
   const chars = [];
   const lines = [];
   const hs = td.hScale || 1;
@@ -105,7 +115,7 @@ export function layoutText(td, s) {
     let x = 0;
     let prev = null;
     let inWord = false;
-    for (const ch of Array.from(ln)) {
+    for (const ch of splitChars(ln, complex)) {
       const isSpace = /\s/.test(ch);
       if (!isSpace && !inWord) word++;
       inWord = !isSpace;
@@ -301,6 +311,7 @@ function animatorMults(anim, layout, pctx) {
 function offsetChar(ch, off, range) {
   if (!off) return ch;
   const c = ch.codePointAt(0);
+  if (ch.length > String.fromCodePoint(c).length) return ch; // grafema composto: non si sfasa
   if (range === 'fullUnicode') return String.fromCodePoint(Math.max(32, c + off));
   const wrap = (base, n) => String.fromCharCode(base + ((((c - base + off) % n) + n) % n));
   if (c >= 65 && c <= 90) return wrap(65, 26);
@@ -343,7 +354,7 @@ export function computeTextFrame(layer, str, pctx, layoutCache) {
     const s1 = chars.join('');
     L = layoutCache.get(s1);
     if (!L) {
-      L = layoutText(td, s1);
+      L = layoutText(td, s1, COMPLEX.test(s0)); // stessa divisione del testo di partenza
       if (layoutCache.size > 400) layoutCache.clear();
       layoutCache.set(s1, L);
     }

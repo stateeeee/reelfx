@@ -1,7 +1,7 @@
 import { mulberry32 } from './text.js';
 
 export function parseManualText(text) {
-  return String(text ?? '')
+  return String(text ?? '').normalize('NFC')   // accenti scomposti (macOS/PDF)
     .split(/[,\n\r]+/)
     .map(s => s.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
@@ -40,11 +40,40 @@ export function distributeEvenly(blockTexts, videoDuration) {
   });
 }
 
+// impone almeno MINVIS secondi tra gli inizi (meno solo se non c'è posto) spostandoli il meno possibile
+// (pool adjacent violators su t_i = start_i - i*m); i blocchi corti si allungano nel vuoto che li segue fino a minDur
+const MINVIS = 0.25;
+function spread(out, D, minDur) {
+  const n = out.length, m = Math.min(MINVIS, 0.5 * D / n);
+  const pools = []; // { sum, len }: media = valore comune del gruppo
+  out.forEach((b, i) => {
+    let p = { sum: b.start - i * m, len: 1 };
+    while (pools.length && pools[pools.length - 1].sum / pools[pools.length - 1].len > p.sum / p.len) {
+      const q = pools.pop();
+      p = { sum: p.sum + q.sum, len: p.len + q.len };
+    }
+    pools.push(p);
+  });
+  const hi = Math.max(0, D - n * m);
+  let i = 0;
+  for (const p of pools) {
+    const t = Math.min(hi, Math.max(0, p.sum / p.len));
+    for (let k = 0; k < p.len; k++, i++) out[i].start = Math.min(D, t + i * m);
+  }
+  out.forEach((b, j) => {
+    const next = j + 1 < n ? out[j + 1].start : D;
+    b.end = Math.min(Math.max(b.end, b.start + minDur), next);
+  });
+  return out;
+}
+
 export function finalizeTiming(blocks, videoDuration, minDur = 0.6) {
   const D = Math.max(0, Number(videoDuration) || 0);
   const out = blocks.map(b => ({ ...b }));
   const clamp = v => Math.min(D, Math.max(0, Number.isFinite(v) ? v : 0));
   for (const b of out) { b.start = clamp(b.start); b.end = clamp(b.end); if (b.end < b.start) b.end = b.start; }
+  // non c'è spazio per tutti a minDur (rap fitto): distanzia gli inizi il minimo, senza perdere la sincronia
+  if (out.length && out.length * minDur > D + 1e-9) return spread(out, D, minDur);
   // niente sovrapposizioni (ordine dato)
   for (let i = 0; i < out.length; i++) {
     if (i > 0 && out[i].start < out[i - 1].end) out[i].start = out[i - 1].end;
@@ -76,13 +105,9 @@ export function finalizeTiming(blocks, videoDuration, minDur = 0.6) {
     if (i === out.length - 1 && b.end >= D - 1e-9 && b.end - b.start < minDur) b.start = Math.max(0, b.end - minDur);
     if (i > 0 && out[i - 1].end > b.start) out[i - 1].end = b.start;
   }
-  // se non c'è spazio per tutti a minDur, ripartisci equamente
-  if (out.length && out.length * minDur > D + 1e-9) {
-    const step = D / out.length;
-    out.forEach((b, i) => { b.start = i * step; b.end = (i + 1) * step; });
-  }
   let t = 0;
   for (const b of out) { b.start = Math.min(D, Math.max(t, b.start)); b.end = Math.min(D, Math.max(b.start, b.end)); t = b.end; }
+  if (out.some(b => b.end - b.start < MINVIS - 1e-9)) spread(out, D, minDur);   // blocchi schiacciati: non si leggerebbero
   return out;
 }
 

@@ -11,6 +11,7 @@ function pairScore(a, b) {
 }
 const GAP_TEXT = -1.2;  // token scritto senza controparte (parola mancante nella trascrizione)
 const GAP_AUDIO = -0.7; // parola trascritta in più (ad-lib, rumore)
+const MIN_VIS = 0.45;   // secondi minimi per blocco senza match
 
 export function alignBlocks(blockTexts, words, videoDuration) {
   const D = Math.max(0, Number(videoDuration) || 0);
@@ -105,6 +106,24 @@ export function alignBlocks(blockTexts, words, videoDuration) {
     const cap = tot * 0.08 * 1.0 + 0.4 * group.length;
     if (!hasPrev && hi - lo > cap) lo = hi - cap;
     if (!hasNext && hi - lo > cap) hi = lo + cap;
+    // troppo stretto per essere visibili: prendi tempo dalla coda del blocco precedente (l'inizio conta più della fine),
+    // oppure, in testa, dall'inizio del successivo
+    const need = MIN_VIS * group.length;
+    if (hi - lo < need) {
+      const nb = hasPrev ? res[b - 1] : hasNext ? res[e] : null;
+      if (nb) {
+        const span = hasPrev ? hi - nb.start : nb.end - lo;
+        const w = weight(nb.text);
+        const keep = Math.max(Math.min(nb.end - nb.start, MIN_VIS), span * w / (w + tot));
+        if (hasPrev) {
+          const newLo = Math.max(nb.start + keep, hi - need);
+          if (newLo < lo) { lo = newLo; nb.end = Math.min(nb.end, lo); }
+        } else {
+          const newHi = Math.min(nb.end - keep, lo + need);
+          if (newHi > hi) { hi = newHi; nb.start = Math.max(nb.start, hi); }
+        }
+      }
+    }
     let acc = lo;
     for (const g of group) {
       const span = (hi - lo) * weight(g.text) / tot;

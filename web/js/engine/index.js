@@ -61,12 +61,15 @@ export function createInstance(templateId, pieces, { seed = 0 } = {}) {
   return inst;
 }
 
+/** Libera le immagini tenute per i layer (si ricreano al prossimo disegno): su un blocco finito sono solo memoria occupata. */
+export function releaseImages(inst) { inst.imgCache.clear(); }
+
 export function setInstanceText(inst, pieces) {
   const tpl = inst.tpl;
   inst.pieces = pieces ? pieces.slice() : null;
   inst.texts.clear();
   const slots = tpl.slots;
-  let ps = pieces ? pieces.map((p) => (p == null ? '' : String(p).trim())) : null;
+  let ps = pieces ? pieces.map((p) => (p == null ? '' : String(p).normalize('NFC').trim())) : null; // NFC: accenti attaccati
   if (ps && ps.length > slots.length) {
     const head = ps.slice(0, slots.length - 1);
     head.push(ps.slice(slots.length - 1).join(' '));
@@ -76,7 +79,8 @@ export function setInstanceText(inst, pieces) {
     for (const li of slot.layers) {
       const L = tpl.layers.find((l) => l.index === li);
       if (!ps) inst.texts.set(li, L.text.text);
-      else inst.texts.set(li, ps[i] ? ps[i] : null); // null = layer non disegnato
+      else if (!ps[i]) inst.texts.set(li, null); // null = layer non disegnato
+      else inst.texts.set(li, L.text.font === 'Anton' ? ps[i].replace(/…/g, '...') : ps[i]); // Anton non ha il glifo "…"
     }
   });
   // layer non assegnati a nessuno slot: testo originale (non dovrebbe accadere)
@@ -95,6 +99,7 @@ export function instanceTimes(inst, tInBlock, blockDuration) {
   const et = tb;
   const ie = tpl.timing.introEnd;
   const os = tpl.timing.outroStart;
+  if (!(blockDuration > 0)) return { kt: ie, et };   // blocco di durata nulla: niente divisione per zero
   if (!(blockDuration >= dur)) {
     // Blocco più corto del template (tipico della trap: frasi da 0.5–1.5 s). Invece di troncare
     // (il testo non comparirebbe mai intero) l'animazione viene accelerata: l'intro finisce entro

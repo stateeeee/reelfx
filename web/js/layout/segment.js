@@ -1,13 +1,21 @@
 const STRONG = /[.!?…]+["'»”)]*$/;
 const WEAK = /[,;:]+["'»”)]*$/;
 
-function clean(w) { return String(w ?? '').trim(); }
+function clean(w) { return String(w ?? '').normalize('NFC').trim(); }
 function chars(ws) { return ws.map(w => clean(w.word).replace(/,/g, '')).join(' ').length; }
 
 // Parole "deboli": non conviene chiudere un blocco su di esse (articoli, preposizioni, congiunzioni, clitici).
 const WEAK_END = new Set(('il lo la le gli i l un uno una un di a da in con su per tra fra e ed o ma che non mi ti si ci vi ne ' +
   'quella quello questa questo quel quei quelle del dello della dei degli delle al allo alla ai agli alle dal dalla nel nella sul sulla come se mio mia miei tuo tua ' +
   'el los las de en por y the an of to on and or but my your').split(' '));
+// Aferesi ('sto, 'na, 'cause…): parole a sé anche se iniziano con l'apostrofo
+const APHAERESIS = new Set('sto sta sti ste na no n nu mo ndo o cause em til bout'.split(' '));
+// w.join (dal server) dice se la parola continua la precedente; le cache vecchie non ce l'hanno
+function joinsPrev(w, word, start, prev) {
+  if (!/^['’]/.test(word)) return false;
+  if (typeof w.join === 'boolean') return w.join;
+  return start - prev.end < 0.3 && !APHAERESIS.has(word.slice(1).toLowerCase().replace(/[^\p{L}]+$/u, ''));
+}
 const normW = (w) => w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
 
 /** Spezza una corsa di parole contigue in blocchi bilanciati (programmazione dinamica): preferisce tagliare sulle
@@ -51,7 +59,7 @@ export function segmentTranscript(words, opts = {}) {
     const o = { word, start: w.start, end: Math.max(w.end, w.start) };
     // Whisper separa a volte l'apostrofo ("c" + "'è"): riattacca alla parola precedente
     const prev = ws[ws.length - 1];
-    if (prev && /^['’]/.test(word) && o.start - prev.end < 0.3) { prev.word += word; prev.end = o.end; continue; }
+    if (prev && joinsPrev(w, word, o.start, prev)) { prev.word += word; prev.end = o.end; continue; }
     ws.push(o);
   }
   // corse contigue: si interrompono su pause lunghe e punteggiatura forte
