@@ -124,12 +124,12 @@
       <ol class="steps">
         <li>Nella Home premi <b>Crea Reel</b>: si apre la pagina di <b>Configurazione</b> (scorre verso il basso).</li>
         <li><b>Seleziona Canvas</b>: scegli il formato (9:16 per reel/TikTok, 16:9, 4:5… oppure <i>Personalizzato</i> = dimensioni reali del video).</li>
-        <li><b>Carica Video</b>: clicca il riquadro o trascina il file (MP4, MOV, WEBM, MKV fino a 4 GB). Il badge diventa <span class="pill">Pronto</span> quando il video è arrivato al motore AI.</li>
+        <li><b>Carica Video</b>: clicca il riquadro o trascina il file (MP4, MOV, WEBM, MKV fino a 4 GB). Il badge diventa <span class="pill">Pronto</span> quando il video è arrivato al motore AI. Se il browser non riesce a mostrare il video (per esempio ProRes), l'app lo rifiuta e ti spiega perché: esportalo prima come .mp4 H.264. I video HDR del telefono (HLG/PQ) nell'export vengono convertiti in colori normali, come nell'anteprima.</li>
         <li><b>Carica Audio</b> (facoltativo): la traccia del brano (WAV, MP3, M4A…). Sostituisce l'audio del video sia per l'analisi AI sia nell'export. Utile quando la clip è girata in playback con audio sporco.</li>
         <li><b>Sottotitoli</b>, due modalità:
           <ul>
-            <li><b>Manual</b>: scrivi o incolla il testo; ogni <b>virgola</b> separa una frase che appare in sequenza. Puoi anche usare <b>Importa script</b> (.txt, .md, .pdf, .docx). Le frasi vengono sincronizzate con la voce se il motore AI è attivo.</li>
-            <li><b>Ai Analysis</b>: scegli la lingua e premi <b>Start</b>. ReelFX separa la voce, la trascrive parola per parola e crea i blocchi da solo.</li>
+            <li><b>Manual</b>: scrivi o incolla il testo; ogni <b>virgola</b> separa una frase che appare in sequenza. Puoi anche usare <b>Importa script</b> (.txt, .md, .pdf, .docx). Le frasi vengono sincronizzate con la voce se il motore AI è attivo. Il testo che scrivi prima di caricare il video resta. Se premi <b>Elimina</b> o <b>Importa script</b> per sbaglio, clicca nella casella di testo e premi <kbd>⌘</kbd> <kbd>Z</kbd> (<kbd>Ctrl</kbd> <kbd>Z</kbd> su Windows).</li>
+            <li><b>Ai Analysis</b>: scegli la lingua e premi <b>Start</b>. ReelFX separa la voce, la trascrive parola per parola e crea i blocchi da solo. Mentre lavora puoi premere <b>Annulla</b>, accanto alla percentuale: i sottotitoli restano com'erano.</li>
           </ul></li>
         <li><b>Export Preferences</b>: controlla il riepilogo e premi <b>Start Editing Reel</b> per generare i sottotitoli con template casuali e aprire l'editor.</li>
       </ol>
@@ -151,7 +151,7 @@
             <li><b>Scala</b> 0–100 (parte da 50 = dimensione del template): verso 0 rimpicciolisce, verso 100 ingrandisce. Doppio clic su uno slider = valore iniziale. Il <b>numero</b> a destra di ogni slider si clicca e si scrive dalla tastiera (<kbd>Invio</kbd> conferma, <kbd>Esc</kbd> annulla, <kbd>↑</kbd>/<kbd>↓</kbd> = ±1).</li>
             <li>Senza sottotitolo selezionato Posizione, Allineamento e Scala valgono per tutti; con un sottotitolo selezionato solo per quello.</li>
             <li><b>Opacità</b>: slider <b>Video</b> e <b>Text</b>, 0–100 (100 a destra = piena). Il video sfuma verso il nero, i sottotitoli diventano trasparenti; vale anche nell'export.</li>
-            <li>In fondo, tre bottoni neri: <b>Shortcut</b> mostra le scorciatoie della timeline; <b>Anteprima</b> mostra il fotogramma dove è ferma la timeline dentro una schermata Instagram (Reels o Feed, per tutti i formati; <kbd>Esc</kbd> chiude); <b>Export .mp4</b> crea il video finale alla massima qualità.</li>
+            <li>In fondo, tre bottoni neri: <b>Shortcut</b> mostra le scorciatoie della timeline; <b>Anteprima</b> mostra il fotogramma dove è ferma la timeline dentro una schermata Instagram (Reels o Feed, per tutti i formati; <kbd>Esc</kbd> chiude); <b>Export .mp4</b> crea il video finale alla massima qualità. Sotto la barra di avanzamento c'è <b>Annulla</b>: ferma l'export e cancella il lavoro a metà. Durante l'export non puoi cambiare sottotitoli, video, audio e formato; se provi a chiudere la finestra, ti viene chiesta conferma.</li>
             <li>Per rigenerare i sottotitoli da capo torna in Configurazione (Back).</li>
           </ul>
         </div>
@@ -170,7 +170,7 @@
           </table>
         </div>
       </div>
-      <div class="note">Il progetto si salva da solo nel browser. In alto: <b>Back</b> torna alla Configurazione, <b>Home</b> alla pagina iniziale.</div>
+      <div class="note">Il progetto si salva da solo nel browser, uno per ogni file video (nome + dimensione): due video diversi con lo stesso nome, per esempio <code>IMG_0001.MOV</code>, non si sovrascrivono. Se riesporti lo stesso video dal programma di montaggio (stesso nome, durata uguale entro 1 secondo), l'app riparte da una copia dei sottotitoli già fatti. In alto: <b>Back</b> torna alla Configurazione, <b>Home</b> alla pagina iniziale.</div>
     </section>
 
     <section id="ai">
@@ -187,7 +187,7 @@
         <li>Sulla voce separata Whisper non sente quasi nulla → riprova da solo sull'audio originale e tiene il risultato migliore.</li>
         <li>Modello già scaricato → lavora senza internet; se il modello è incompleto, lo riscarica.</li>
         <li>Pagina aperta prima del server, o server riavviato (anche durante l'analisi) → la pagina se ne accorge, ricarica il video e riparte.</li>
-        <li>Analisi già fatta sullo stesso video → risultato istantaneo dalla cache. I risultati vuoti non vengono salvati: ritentare riparte da capo.</li>
+        <li>Analisi già fatta sullo stesso video → risultato istantaneo dalla cache, finché resta caricato lo stesso video (se ne carichi un altro, le trascrizioni precedenti vengono cancellate). I risultati vuoti non vengono salvati: ritentare riparte da capo.</li>
       </ul>
       <div class="note warn"><b>Limite noto:</b> ritornelli cantati con molto autotune o effetti possono non essere capiti da Whisper. In quel caso usa <b>Manual</b>: scrivi il testo e premi Start, le frasi vengono comunque allineate alla voce dove possibile (altrimenti distribuite in modo uniforme).</div>
 
@@ -212,6 +212,9 @@
         <tr><td>"Nessuna parola riconosciuta"</td><td>Solo beat o voce troppo effettata: usa <b>Manual</b> con il testo, oppure carica la traccia audio pulita del brano.</td></tr>
         <tr><td>Analisi lentissima</td><td>Chiudi After Effects e le app pesanti (8 GB di RAM). Per brani lunghi taglia prima la clip a 15/30 s.</td></tr>
         <tr><td>Export lento o bloccato</td><td>Con ReelFX.app non succede; con il browser normale tieni la finestra visibile fino alla fine.</td></tr>
+        <tr><td>"Spazio su disco insufficiente"</td><td>Libera qualche GB e riprova.</td></tr>
+        <tr><td>"Il browser non riesce a leggere le immagini di questo video"</td><td>Esporta il video come .mp4 H.264 dal programma di montaggio e caricalo di nuovo.</td></tr>
+        <tr><td>"La porta 8765 è occupata"</td><td>La sta usando un altro programma: chiudilo oppure riavvia il computer.</td></tr>
         <tr><td>Qualsiasi altro errore</td><td>Doppio clic su <b>Diagnosi ReelFX.command</b>: crea <code>.work/diagnosi.txt</code> con lo stato di tutto e gli ultimi errori (<code>.work/reelfx.log</code>). Manda quel file a chi ti aiuta.</td></tr>
       </table>
     </section>
@@ -233,6 +236,11 @@
       <p>Dal Terminale, nella cartella di ReelFX:</p>
       <h3>Funzioni di layout (segmentazione, allineamento, template)</h3>
       <div class="cmd"><code>node --test "web/js/layout/test/*.test.mjs"</code><button class="copy">Copia</button></div>
+      <p>Sono 45 test.</p>
+      <h3>Server (96 test, serve ffmpeg)</h3>
+      <div class="cmd"><code>cd server &amp;&amp; ../.venv/bin/python -m unittest discover -s tests</code><button class="copy">Copia</button></div>
+      <h3>App intera nel browser, con un motore AI finto (nel cloud, con Playwright)</h3>
+      <div class="cmd"><code>node --test tools/e2e/ui.test.cjs</code><button class="copy">Copia</button></div>
       <h3>Fedeltà dei template rispetto ad After Effects (serve <code>tools/gt/</code>)</h3>
       <div class="cmd"><code>.venv/bin/python tools/harness/compare.py --tpl all --render</code><button class="copy">Copia</button></div>
       <p>Il valore IoU medio non deve scendere sotto <b>0.931</b>.</p>
@@ -250,9 +258,10 @@
     <section id="file">
       <h2>9 · Dove sono i file</h2>
       <table>
-        <tr><td><b>Video esportati</b></td><td><code>~/Movies/ReelFX/</code> (H.264 High visivamente lossless, CRF 4 preset slow, BT.709; audio AAC copiato senza ricodifica, altrimenti AAC 320k)</td></tr>
-        <tr><td>File temporanei e cache</td><td><code>.work/</code> nella cartella di ReelFX (si può cancellare; quelli vecchi di 24 h si puliscono da soli)</td></tr>
+        <tr><td><b>Video esportati</b></td><td><code>~/Movies/ReelFX/</code> su Mac, <code>Video\ReelFX</code> su Windows. Un export non sovrascrive mai quelli vecchi: al nome viene aggiunto un numero. Se non si può scrivere in quella cartella, puoi comunque scaricare il video dall'app. Formato: H.264 High visivamente lossless, CRF 4 preset slow, BT.709; audio AAC copiato senza ricodifica, altrimenti AAC 320k</td></tr>
+        <tr><td>File temporanei e cache</td><td><code>.work/</code> nella cartella di ReelFX (si può cancellare). Resta piccola: la copia del video usata dal motore viene cancellata quando carichi un altro video e a ogni avvio; le trascrizioni restano solo per il video caricato</td></tr>
         <tr><td>Log degli errori</td><td><code>.work/reelfx.log</code></td></tr>
+        <tr><td>Aggiornamenti automatici</td><td>La nuova versione viene scaricata, controllata e provata <b>prima</b> di sostituire quella installata: se qualcosa va storto continua a funzionare quella che hai, e un aggiornamento interrotto si completa al prossimo avvio. I file che hai aggiunto tu nella cartella dell'app non vengono cancellati. Se ci mette tanto, compare una notifica (su Windows un messaggio vicino all'orologio). Su Windows un secondo doppio clic durante l'avvio mostra un avviso e non apre l'app due volte. Il resoconto è in <code>.work/update.log</code>.</td></tr>
         <tr><td>Resoconto della diagnosi</td><td><code>.work/diagnosi.txt</code></td></tr>
         <tr><td>Modelli AI</td><td><code>~/.cache/huggingface</code> (Whisper) e <code>~/.cache/torch</code> (Demucs)</td></tr>
       </table>
@@ -304,6 +313,13 @@
     ['Parole ricorrenti', 'Scrivi il nome dell\'artista (o un\'altra parola che ricorre) in "Parole ricorrenti", poi Ai Analysis su una clip in cui la canta.', 'Il nome compare scritto correttamente nei sottotitoli.'],
     ['Correzione imparata', 'Doppio clic su una parola lunga (5+ lettere) sbagliata nel canvas, correggila, poi rilancia Ai Analysis sulla stessa clip.', 'La parola corretta compare già nella nuova trascrizione. In Configurazione il contatore "Correzioni imparate" sale di 1; "Azzera" lo riporta a 0.'],
     ['Nessuna frase fantasma', 'Usa una clip con pause o silenzi, poi controlla i sottotitoli generati da Ai Analysis.', 'Non compaiono mai "Sottotitoli…", "Grazie per la visione" o frasi simili inventate da Whisper.'],
+    ['Annulla analisi', 'Avvia Ai Analysis e premi Annulla, accanto alla percentuale.', 'L\'analisi si ferma entro pochi secondi e i sottotitoli restano com\'erano.'],
+    ['Annulla export', 'Premi Export .mp4, poi Annulla sotto la barra; dopo premi di nuovo Export .mp4 e aspetta la fine.', 'Il primo export si ferma; il secondo file è completo e si apre dall\'inizio alla fine.'],
+    ['Video con lo stesso nome', 'Carica due video diversi con lo stesso nome (presi da due cartelle), crea sottotitoli diversi e poi ricarica il primo.', 'Ogni video mantiene i suoi sottotitoli.'],
+    ['Chiusura durante l\'analisi', 'Avvia Ai Analysis e chiudi l\'app (⌘Q; su Windows chiudi la finestra). Dopo qualche secondo apri Monitoraggio Attività (su Windows Gestione attività).', 'Non resta nessun processo "Python" che usa la CPU.'],
+    ['Video HDR', 'Carica un video HDR girato con l\'iPhone, crea i sottotitoli ed esporta.', 'Il file esportato ha gli stessi colori dell\'anteprima.'],
+    ['Progetti dopo un aggiornamento', 'Dopo un aggiornamento dell\'app, riaprila e carica un video su cui avevi già lavorato.', 'I sottotitoli sono ancora lì.'],
+    ['Windows', 'Su un PC Windows: installa l\'app, fai Ai Analysis, esporta e chiudi la finestra.', 'Installazione, analisi, export (in Video\\ReelFX) e chiusura funzionano.'],
   ];
   const KEY = 'reelfx-guida-test';
   const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } })();

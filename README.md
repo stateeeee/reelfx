@@ -23,7 +23,7 @@ irm https://raw.githubusercontent.com/stateeeee/reelfx/main/installa.ps1 | iex
 Installa Python 3.12 e ffmpeg se mancano (senza amministratore), scarica Reel Syntech in `%LOCALAPPDATA%\ReelFX`, librerie e modelli (~2 GB, serve internet solo ora), crea i collegamenti **Reel Syntech** su Desktop e menu Start e la apre. In alternativa scarica **Installa ReelFX.bat** e fai doppio clic (Windows può chiedere "Esegui comunque"). Su Windows la trascrizione usa faster-whisper (CPU, o scheda NVIDIA se ha i driver CUDA) al posto di mlx-whisper; i video esportati vanno in `Video\ReelFX`. Si apre con Chrome o, se manca, Edge.
 
 ## Aggiornamenti automatici (Mac e Windows)
-A ogni avvio l'app confronta la versione installata (`.work/version.txt` = commit di GitHub) con `main` (`server/update.py`, solo libreria standard): se c'è una versione nuova la scarica, sostituisce i file tenendo `.venv` e `.work` (modelli, progetti), aggiorna le librerie se `requirements-*.txt` è cambiato e parte. Offline salta in silenzio. Log in `.work/update.log`. Per disattivarlo: variabile `REELFX_NO_UPDATE=1`. Gli installer restano per la prima volta o per riparare. Le versioni installate prima di questa funzione vanno aggiornate una volta con il comando di installazione.
+A ogni avvio l'app confronta la versione installata (`.work/version.txt` = commit di GitHub) con `main` (`server/update.py`, solo libreria standard): se c'è una versione nuova la scarica, la controlla e la prova **prima** di sostituire i file (tenendo `.venv` e `.work`, cioè modelli e progetti), aggiorna le librerie se `requirements-*.txt` è cambiato e parte. Se qualcosa va storto continua a funzionare la versione installata; un aggiornamento interrotto si completa al prossimo avvio. I file che aggiungi nella cartella dell'app non vengono cancellati e una copia git non viene mai aggiornata. Se ci mette tanto compare una notifica (macOS) o un messaggio vicino all'orologio (Windows); su Windows un secondo doppio clic durante l'avvio mostra un avviso invece di avviare due volte. Offline salta in silenzio. Log in `.work/update.log`. Per disattivarlo: variabile `REELFX_NO_UPDATE=1`. Gli installer restano per la prima volta o per riparare. Le versioni installate prima di questa funzione vanno aggiornate una volta con il comando di installazione.
 
 ## Installazione (una volta sola)
 1. Doppio clic su **Installa ReelFX.command** (crea `.venv`, installa le dipendenze, scarica Whisper ~1.6 GB e Demucs). Serve internet solo qui.
@@ -39,21 +39,27 @@ I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenz
 ## Uso
 1. Doppio clic su **ReelFX.app** (trascinala nel Dock per averla sempre a portata di mano): avvia da sola il motore AI (Demucs + Whisper) e apre ReelFX nella sua finestra. Per chiudere: ⌘Q (si ferma anche il motore). **Funziona senza internet**: Demucs e Whisper girano sul Mac, internet serve solo all'installazione per scaricarli.
    In alternativa: **Avvia ReelFX.command** (apre `http://127.0.0.1:8765` nel browser; chiudi la finestra del terminale per fermare il server).
-2. Premi **Crea Reel**. Nella pagina di configurazione (scorri verso il basso) scegli 16:9 o 9:16, trascina o scegli il video, controlla che il "Motore AI locale" sia tutto verde, scrivi il testo (o scegli Auto) e premi **Start**: si apre l'editor.
+2. Premi **Crea Reel**. Nella pagina di configurazione (scorri verso il basso) scegli il formato, trascina o scegli il video, scrivi il testo (o scegli Ai Analysis) e premi **Start**: si apre l'editor.
+   Mentre Ai Analysis / Start o l'export sono in corso puoi premere **Annulla**: l'analisi annullata lascia i sottotitoli com'erano, l'export annullato cancella il lavoro a metà.
    Puoi sempre tornare indietro (pulsante "Configurazione" o Indietro del browser), alla Home, rimuovere il video, eliminare i sottotitoli e annullare (⌘Z).
-3. **Auto**: separa la voce, trascrive e crea subito i sottotitoli (30 s di audio = ~2 min su CPU). Oppure scrivi tu il testo (le virgole separano i blocchi) e premi **Start**: i blocchi vengono allineati all'audio (parole sbagliate tollerate); se il testo non assomiglia a ciò che Whisper sente, i blocchi vengono distribuiti in modo uniforme.
-   **Precisione trascrizione** (in Configurazione, accanto ad Auto): scegli **Veloce** (default) o **Precisa** (~3-4 volte più lenta, scarica ~3 GB al primo uso). In **Parole ricorrenti** scrivi nome dell'artista, featuring e slang: Whisper li riconosce meglio.
+3. **Ai Analysis**: separa la voce, trascrive e crea subito i sottotitoli (30 s di audio = ~2 min su CPU). Oppure scrivi tu il testo (le virgole separano i blocchi) e premi **Start**: i blocchi vengono allineati all'audio (parole sbagliate tollerate); se il testo non assomiglia a ciò che Whisper sente, i blocchi vengono distribuiti in modo uniforme.
+   **Precisione trascrizione** (in Configurazione): scegli **Veloce** (default) o **Precisa** (~3-4 volte più lenta, scarica ~3 GB al primo uso). In **Parole ricorrenti** scrivi nome dell'artista, featuring e slang: Whisper li riconosce meglio.
    Quando correggi una parola sul canvas, ReelFX la ricorda e la applica da sola alle analisi successive (le correzioni si azzerano con **Azzera**).
    Clic sul canvas = seleziona, doppio clic = modifica il testo, trascina i blocchi nella timeline (corpo = sposta, bordi = inizio/fine).
-4. **Export .mp4**: il file viene salvato in `~/Movies/ReelFX/` (H.264 High visivamente lossless, CRF 4; audio AAC copiato o AAC 320k).
+4. **Export .mp4**: il file viene salvato in `~/Movies/ReelFX/` (su Windows `Video\ReelFX`), senza sovrascrivere quelli vecchi (viene aggiunto un numero); se la cartella non è scrivibile puoi scaricarlo dall'app (H.264 High visivamente lossless, CRF 4; audio AAC copiato o AAC 320k).
 
 ## Note
-- Dati temporanei e cache in `.work/` (cancellabile). Le trascrizioni sono in cache per video+lingua.
+- Dati temporanei e cache in `.work/` (cancellabile), che resta piccola: la copia del video usata dal motore viene cancellata quando carichi un altro video e a ogni avvio; le trascrizioni (per video+lingua) restano solo per il video caricato.
+- I progetti sono salvati per file video (nome + dimensione): video diversi con lo stesso nome non si sovrascrivono. Se riesporti lo stesso video (stesso nome, durata uguale entro 1 secondo) l'app riparte da una copia dei sottotitoli già fatti.
+- Durante l'export non si possono cambiare sottotitoli, video, audio e formato, e chiudere la finestra chiede conferma. Chiudendo l'app (⌘Q, o la finestra su Windows) si ferma tutto entro pochi secondi, analisi ed export compresi; se il launcher viene terminato, il motore si ferma da solo.
+- I video HDR del telefono (HLG/PQ) vengono convertiti in colori normali, come nell'anteprima. I video che il browser non sa mostrare (per esempio ProRes) vengono rifiutati: esportali prima in .mp4 H.264.
 - Con After Effects aperto (8 GB di RAM) evita altri lavori pesanti durante Auto/Export.
 - Demucs gira su CPU (MPS non supportato da htdemucs con torch 2.5.1).
 - Ai Analysis si ripara da sola: se Demucs fallisce trascrive l'audio originale; Whisper lavora sia sulla voce separata sia sul mix e tiene la trascrizione più sicura, riempiendone i buchi con le parole chiare dell'altra; le frasi fantasma tipiche dei silenzi ("Grazie per la visione"…) vengono scartate; con il modello già scaricato lavora offline; se il server viene riavviato (anche durante l'analisi) la pagina ricarica il video e riparte. Gli errori finiscono in `.work/reelfx.log`.
 
 ## Test
-- Layout (funzioni pure): `node --test "web/js/layout/test/*.test.mjs"`
+- Layout (funzioni pure, 45 test): `node --test "web/js/layout/test/*.test.mjs"`
+- Server (96 test, serve ffmpeg): `cd server && ../.venv/bin/python -m unittest discover -s tests`
+- App intera nel browser con un motore AI finto (nel cloud, con Playwright): `node --test tools/e2e/ui.test.cjs`
 - Pagina con dati finti, senza server né motore: `http://127.0.0.1:8765/?mock=1`
 - Limiti noti: Whisper non capisce i ritornelli cantati/effettati (restituisce "..." o parole a caso): in quel caso Auto avvisa e Start distribuisce i blocchi uniformemente. Sui blocchi più corti del template l'animazione d'entrata viene accelerata (finisce entro metà blocco), così il testo compare sempre intero; sui blocchi lunghi è identica ad After Effects.

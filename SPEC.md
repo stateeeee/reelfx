@@ -10,7 +10,10 @@ Tutti i percorsi qui sono relativi a `reel-app/`.
 ```
 reel-app/
   SPEC.md
-  server/app.py          FastAPI: serve web/ come statico + API /api/*   (porta 8765)
+  server/app.py          FastAPI: serve web/ come statico + API /api/*   (porta 8765), coda dei lavori, sicurezza (§9)
+  server/common.py       percorsi, log, ffprobe, avvio/arresto dei processi figli (spawn/run_tool/shutdown)
+  server/update.py       aggiornamento automatico (solo libreria standard, regole in testa al file)
+  server/tests/          unittest; fake_ai.py = finti Demucs e Whisper (via REELFX_PY)
   server/pipeline.py     ffmpeg → Demucs (voce) → mlx-whisper su voce e mix (parole con timestamp, §9)
   server/transcript.py   funzioni pure per la trascrizione: prompt per Whisper, filtro anti-allucinazioni, punteggio voce/mix
   server/export.py       frame overlay PNG + video sorgente → ffmpeg → MP4
@@ -28,6 +31,7 @@ reel-app/
   tools/gt/TXTN_fKK_tS.png      frame di riferimento renderizzati da AE (1920x1080 RGBA, sfondo trasparente),
                                 ogni 1/12 s (arrotondato al frame), S = tempo in secondi
   tools/compile_templates.py    aedump → web/templates/templates.json
+  tools/e2e/ui.test.cjs      app intera nel browser (Playwright) con server vero e AI finta
   tools/harness/             node + puppeteer-core (Chrome di sistema) per renderizzare frame del motore e confrontarli coi GT
   .venv/                     Python 3.12 già pronto: torch 2.5.1, torchaudio, demucs, mlx-whisper, fastapi, uvicorn, numpy, pillow, soundfile
 ```
@@ -63,6 +67,11 @@ Chrome di sistema: `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 5. Sotto il canvas: play/pausa, tempo, timeline con i blocchi (trascinabili per spostare inizio/fine).
 6. Clic su un sottotitolo nel canvas → selezionato (riquadro). Doppio clic → editor testo inline; Invio conferma.
    Con un blocco selezionato, Posizione/Allineamento valgono solo per quel blocco; senza selezione valgono per tutti.
+   Prima di cambiare selezione si conferma il campo in cui si sta scrivendo. Inizio/Fine da tastiera non scavalcano i blocchi vicini.
+   Durante l'export (`state.exporting`) ogni modifica è rifiutata con un avviso (`frozen()` in `ui/actions.js`): i frame si disegnano dallo stato attuale.
+   **Annulla** durante analisi ed export (`state.busy.cancel`, `cancelExport`) → `POST /api/jobs/{job}/cancel`.
+   Autosalvataggio (`ui/project.js`): chiave `reelfx:project:<nome>|<dimensione>`; se manca, si parte da una copia del progetto con stesso nome e durata ±1 s; memoria piena = si elimina il progetto più vecchio.
+   Errori del motore: l'anteprima salta il blocco, l'export si ferma e dice quale sottotitolo.
 7. Con testo manuale, **Start** chiede al server la trascrizione con timestamp e **allinea** i blocchi all'audio; se il server non è disponibile distribuisce i blocchi uniformemente sulla durata.
 
 ## 3. Dati sorgente: tools/aedump/*.json
@@ -146,6 +155,7 @@ export function drawInstance(ctx, instance, tInBlock, blockDuration, placement, 
      // disegna su ctx (canvas del frame finale) usando placement
 export function computePlacement(instance, frameW, frameH, position /*top|center|bottom*/, align /*left|center|right*/)
      // → { matrix: [a,b,c,d,e,f] (comp→frame), layerOffsets: {index: dx} , bbox: {x,y,w,h} in coordinate frame }
+export function releaseImages(instance)                      // libera le immagini in cache di un blocco non visibile (si ricreano da sole)
 export function renderTemplateFrame(ctx, templateId, t, pieces = null)
      // per test/harness: disegna la comp nativa 1920x1080 al tempo t, testi originali se pieces = null
 ```
@@ -182,21 +192,33 @@ Allineamento: Sinistra/Destra → bbox a margine 6%; inoltre ogni layer viene tr
 
 ## 9. API server (porta 8765, stesso origin dell'app)
 
-- `GET /api/health` → `{ok, demucs, whisper, ffmpeg, whisperModel, preciseModel, demucsModel, busy}`
-- `POST /api/upload` (multipart `file`) → `{id, duration, fps, width, height, hasAudio}`
-- `POST /api/transcribe {id, language: "it"|"auto"|"en", lyrics?: string, vocab?: string[], quality?: "fast"|"precise"}` → `{job}`; `GET /api/jobs/{job}` → `{status: queued|running|done|error, stage, progress 0..1, result?, error?}`;
-  result = `{ words: [{word, start, end, prob}], text, language, vocalsSeparated, quality, scores: {vocals, mix, added}, timings, warning? }`
-  (cache in `.work/cache/<id>_<lingua>_<hash>.json`, hash di versione pipeline + qualità + prompt; i risultati vuoti non vanno in cache)
+Sicurezza (`LocalOnly` in `app.py`): accetta solo Host `127.0.0.1`/`localhost`, richieste con Origin dell'app e `Sec-Fetch-Site` same-origin/none (anche le GET sotto `/api/`);
+ogni risposta ha CSP `default-src 'self'` (niente script inline, `eval` o risorse esterne), `nosniff`, `Cross-Origin-Resource-Policy`. Le chiamate falliscono con `{detail: "messaggio in italiano"}`; 507 = disco pieno.
+Un video alla volta: un nuovo upload elimina quelli precedenti non in uso; all'avvio `clean_start()` svuota uploads, export e cache. Se il server non ha più il video risponde 404 "Video non trovato: ricaricalo" e il frontend lo ricarica da solo (`ensureUploaded`).
+Variabili per i test: `REELFX_PORT`, `REELFX_WORK`, `REELFX_PY` (Python per Demucs/Whisper). `REELFX_WATCH_PARENT` (launcher): il server si spegne se il launcher sparisce.
+
+- `GET /api/health` → `{ok, version, platform: "mac"|"win", outDir, demucs, whisper, ffmpeg, whisperModel, preciseModel, demucsModel, busy}`
+- `POST /api/upload?name=<nome>` (corpo della richiesta = il file, niente multipart; ≤ 4 GB) → `{id, duration, fps, width, height, hasAudio}` (dimensioni come si vedono: rotazione e pixel non quadrati già applicati)
+- `POST /api/upload/{id}/audio?name=<nome>` (corpo = traccia separata, ≤ 1 GB) → `{ok, duration}`; `DELETE /api/upload/{id}/audio`
+- `POST /api/jobs/{job}/cancel` → ferma il lavoro (in coda, in corso o export che sta ricevendo i frame) e i suoi processi
+- `POST /api/transcribe {id, language: "it"|"auto"|"en", lyrics?: string, vocab?: string[], quality?: "fast"|"precise"}` → `{job}`; `GET /api/jobs/{job}` → `{status: queued|running|done|error|cancelled, stage, progress 0..1, result?, error?}`;
+  result = `{ words: [{word, join, start, end, prob}], text, language, vocalsSeparated, quality, scores: {vocals, mix, added}, timings, warning? }`
+  (cache in `.work/cache/<id>_<lingua>_<hash>.json`, hash di versione pipeline + qualità + prompt + file audio; i risultati vuoti non vanno in cache)
+  - `join: true` = la parola continua la precedente senza spazio ("un" + "'altra"). I file derivati stanno in `uploads/<id>/a_<hash del file audio>/` (`audio_dir`): cambiando traccia non si riusano mai quelli vecchi.
+  - La traccia separata si analizza solo per la durata del video + 1 s. L'audio del video che parte in ritardo viene riempito di silenzio (tempi allineati al video).
   - `lyrics` = testo scritto dall'utente (modalità Start), `vocab` = parole ricorrenti + correzioni apprese (`web/js/layout/corrections.js`).
   - Prompt iniziale per Whisper (`transcript.build_prompt`): genere trap/rap + `vocab` + `lyrics` in coda (massimo 700 caratteri).
   - Audio per Whisper (`prepare_for_whisper`): mono 16 kHz, passa-alto 70 Hz, loudnorm, 0.5 s di silenzio ai bordi; i timestamp vengono riallineati (sottratto il padding).
   - Whisper gira sia sulla voce separata sia sul mix. Vince la trascrizione con punteggio (somma delle probabilità) più alto, con preferenza alla voce (x1.15); le parole sicure dell'altra (prob ≥ 0.6) riempiono i buchi ≥ 0.8 s.
   - Filtro anti-allucinazioni (`transcript.clean`): frasi fantasma ("Sottotitoli creati dalla comunità Amara.org", "Grazie per la visione"…), segmenti di silenzio, eco del vocabolario, loop di parole schiacciate, parole oltre la durata. Le rimozioni finiscono in `.work/reelfx.log`.
   - `quality`: `fast` (default) = whisper-large-v3-turbo + htdemucs; `precise` = whisper-large-v3-mlx + htdemucs_ft (~3-4 volte più lenta, ~3 GB al primo uso).
-- `POST /api/export/start {id, width, height, fps, duration}` → `{job}`
+- `POST /api/export/start {id, width, height, fps, duration, videoOpacity?}` → `{job}`; fps e numero di frame da `web/js/layout/frames.js` (`exportFps`, `frameCount`: coprono tutta la durata)
 - `POST /api/export/{job}/frames` (multipart: più file `f_<indice>.png`, overlay trasparenti a risoluzione di output)
-- `POST /api/export/{job}/finish` → `{job}` (ffmpeg: video sorgente scalato/ritagliato in *cover* + overlay PNG + audio originale → scala lanczos, opacità video (`videoOpacity` 0-100, su nero) e overlay in RGB, H.264 High CRF 4 preset slow, yuv420p BT.709, audio AAC copiato (altrimenti AAC 320k), +faststart)
-- `GET /api/export/{job}/file` → MP4; il file viene anche salvato in `~/Movies/ReelFX/`.
+- `POST /api/export/{job}/finish?frames=<n>` → `{job}`; se manca anche un solo frame l'export fallisce invece di spostare i sottotitoli (ffmpeg: video sorgente scalato/ritagliato in *cover* + overlay PNG + audio originale → scala lanczos, opacità video (`videoOpacity` 0-100, su nero) e overlay in RGB, H.264 High CRF 4 preset slow, yuv420p BT.709, audio AAC copiato (altrimenti AAC 320k), +faststart)
+  - Colori: HDR (HLG/PQ) → SDR con la stessa curva dell'anteprima di Chrome (`write_hdr_lut`, LUT 3D); HD senza matrice dichiarata → BT.709, come il browser; pixel non quadrati allargati prima del *cover*.
+  - ffmpeg fermo da 10 minuti si considera bloccato. Annullare o chiudere l'app elimina i frame.
+- result dell'export = `{file, path: nome del file, folder: cartella mostrata, warning}`. Salva in `~/Movies/ReelFX/` (Windows `Video\ReelFX`) senza sovrascrivere (`_2`, `_3`…); se la cartella non è scrivibile il file resta scaricabile e `warning` lo spiega.
+- `GET /api/export/{job}/file` → MP4
 
 ## 11. Interfaccia effetti (`web/js/engine/effects.js`, posseduto dall'agente effetti)
 
@@ -216,15 +238,16 @@ AE usa un rettangolo grande quanto la comp; la convenzione esatta va verificata 
 ## 12. API layout (`web/js/layout/index.js`, funzioni pure, testabili con `node --test`)
 
 ```js
-export function parseManualText(text) -> string[]           // blocchi: separati da virgola o a capo, trim, vuoti scartati
+export function parseManualText(text) -> string[]           // blocchi: separati da virgola o a capo, trim, vuoti scartati, accenti composti (NFC)
 export function splitPieces(phrase, slotCount) -> string[]  // §6: parole divise in slotCount gruppi bilanciati in ordine
 export function segmentTranscript(words, opts) -> [{ text, start, end }]   // words = [{word,start,end}] da Whisper
      // opts = { maxWords: 4, maxChars: 24, pauseGap: 0.35 }; spezza su pause, punteggiatura, limiti
 export function alignBlocks(blockTexts, words, videoDuration) -> [{ text, start, end }]
      // allinea i blocchi scritti a mano alle parole trascritte (match fuzzy normalizzato, accenti/slang);
-     // blocchi non trovati interpolati tra i vicini
+     // blocchi non trovati interpolati tra i vicini, con almeno 0.45 s l'uno (presi dalla coda del precedente) se c'è posto
 export function distributeEvenly(blockTexts, videoDuration) -> [{ text, start, end }]   // pesato sul numero di caratteri
 export function finalizeTiming(blocks, videoDuration) -> blocks   // durata minima 0.6 s, niente sovrapposizioni, dentro [0, durata]
+     // rap troppo fitto per 0.6 s a blocco: gli inizi restano a tempo, distanziati di almeno 0.25 s
 export function assignTemplates(blocks, templates, seed) -> blocks // aggiunge templateId: casuale, mai uguale al precedente,
      // usa tutti i template prima di ripeterli (sacchetto mescolato), preferisce slotCount <= numero di parole
 ```
