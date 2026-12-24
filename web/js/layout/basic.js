@@ -40,6 +40,31 @@ export function distributeEvenly(blockTexts, videoDuration) {
   });
 }
 
+/** Come distributeEvenly, ma solo dove si canta: spans = [{start,end}] (parole udite o tratti di voce). Le pause fino a
+ *  0.6 s contano come voce; intro, stacchi e code strumentali restano senza sottotitoli. */
+export function distributeOnVoice(blockTexts, spans, videoDuration) {
+  const D = Math.max(0, Number(videoDuration) || 0);
+  const voiced = [];
+  const list = (spans || []).map(s => ({ start: Math.max(0, s.start), end: Math.min(D, s.end) }))
+    .filter(s => s.end > s.start).sort((a, b) => a.start - b.start);
+  for (const s of list) {
+    const p = voiced[voiced.length - 1];
+    if (p && s.start - p.end <= 0.6) p.end = Math.max(p.end, s.end); else voiced.push(s);
+  }
+  const tot = voiced.reduce((a, s) => a + s.end - s.start, 0);
+  if (!tot) return distributeEvenly(blockTexts, D);
+  // secondi di voce -> tempo del video; sul confine tra due tratti un inizio va al tratto dopo, una fine resta a quello prima
+  const at = (t, isEnd) => {
+    for (const s of voiced) {
+      const d = s.end - s.start;
+      if (t < d - 1e-6 || (isEnd && t <= d + 1e-6)) return s.start + Math.min(t, d);
+      t -= d;
+    }
+    return voiced[voiced.length - 1].end;
+  };
+  return distributeEvenly(blockTexts, tot).map(b => ({ text: b.text, start: at(b.start, false), end: at(b.end, true) }));
+}
+
 // impone almeno MINVIS secondi tra gli inizi (meno solo se non c'è posto) spostandoli il meno possibile
 // (pool adjacent violators su t_i = start_i - i*m); i blocchi corti si allungano nel vuoto che li segue fino a minDur
 const MINVIS = 0.25;

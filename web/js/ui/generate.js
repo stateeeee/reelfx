@@ -37,23 +37,23 @@ async function ensureServer() {
   return checkServer();
 }
 
-async function transcribeOnce(lyrics, reload = false) {
+async function transcribeOnce(reload = false) {
   setBusy({ label: 'Carico il video sul motore AI…', progress: null });
   await ensureUploaded(reload);
-  const { job } = await api.transcribe(state.serverId, state.language, vocab.transcribeExtras(lyrics));
+  const { job } = await api.transcribe(state.serverId, state.language, vocab.transcribeExtras());
   const cancel = () => api.cancelJob(job).catch(() => {});
   return api.pollJob(job, (j) => setBusy({ label: stageLabel(j), progress: typeof j.progress === 'number' ? j.progress : null, cancel }));
 }
 
 /** Trascrizione con ripresa automatica: se il server è stato riavviato (video o job persi) ricarica e riprova una volta. */
-async function runTranscribe(lyrics = '') {
-  try { return await transcribeOnce(lyrics); }
+async function runTranscribe() {
+  try { return await transcribeOnce(); }
   catch (e) {
     if (e.code === 'cancelled') throw Object.assign(new UserError('Analisi annullata: i sottotitoli sono rimasti com\'erano.'), { code: 'cancelled' });
     const lostVideo = /Video non trovato/i.test(e.message), lostJob = e.code === 'job-lost', down = e instanceof TypeError;
     if (!lostVideo && !lostJob && !down) throw e;
     if (!(await checkServer())) throw new UserError(`Il motore AI locale si è chiuso: ${REOPEN}, poi premi di nuovo Start.`);
-    return transcribeOnce(lyrics, true);   // se è ripartito non ha più il video
+    return transcribeOnce(true);   // se è ripartito non ha più il video
   }
 }
 /** Una generazione alla volta, e mai durante l'export. */
@@ -81,17 +81,25 @@ export async function runStart() {
   const texts = layout.parseManualText(state.text);
   if (!texts.length) throw new UserError('Scrivi il testo nella casella: le virgole separano i blocchi.');
   const D = state.video.duration;
-  let blocks = null, note = '';
+  let blocks = null, note = '', info = '';
   begin('Preparo i blocchi…');
   try {
     if (await ensureServer()) {
       try {
-        const res = await runTranscribe(state.text);
+        // il testo non va a Whisper: con la canzone intera nel prompt "sente" le prime righe già sul beat.
+        // La trascrizione è la stessa di Ai Analysis (e ne riusa la cache); il testo serve solo all'allineamento.
+        const res = await runTranscribe();
         const words = within(cleanWords(res && res.words), D);
+        const voice = Array.isArray(res && res.voice) ? res.voice.filter(([s]) => s < D) : [];
         if (words.length) {
-          blocks = layout.alignBlocks(texts, words, D);
-          if (blocks.matchRatio !== undefined && blocks.matchRatio < 0.25) note = 'Il testo non assomiglia a quello riconosciuto nell\'audio: distribuzione uniforme.';
-          else if (blocks.matchRatio !== undefined && blocks.matchRatio < 0.6) note = `Allineato all'audio, ma solo ${Math.round(blocks.matchRatio * 100)}% delle parole è stato ritrovato: controlla i tempi nella timeline.`;
+          blocks = layout.alignBlocks(texts, words, D, voice);
+          const pct = Math.round((blocks.matchRatio ?? 1) * 100);
+          if (blocks.unmatched) note = 'Il testo non assomiglia a quello riconosciuto nell\'audio: sottotitoli distribuiti dove c\'è voce. Controlla che sia il testo di questa parte della canzone.';
+          else if (pct < 60) note = `Allineato all'audio, ma solo ${pct}% delle parole è stato ritrovato: controlla i tempi nella timeline.`;
+          if (blocks.dropped) info = ` Usate le ${blocks.length} frasi cantate in questo video, le altre ${blocks.dropped} del testo sono state saltate.`;
+        } else if (voice.length) {
+          blocks = layout.distributeOnVoice(texts, voice.map(([start, end]) => ({ start, end })), D);
+          note = 'Parole non riconosciute nell\'audio: sottotitoli distribuiti dove c\'è voce, controlla i tempi nella timeline.';
         } else note = 'Nessuna parola riconosciuta nell\'audio: distribuzione uniforme.';
       } catch (e) {
         if (e.code === 'cancelled') throw e;
@@ -101,7 +109,7 @@ export async function runStart() {
     if (!blocks) blocks = layout.distributeEvenly(texts, D);
     finish(blocks);
   } finally { setBusy(null); }
-  notify(note || `${state.blocks.length} sottotitoli generati e sincronizzati con l'audio.`, note ? 'warn' : 'ok');
+  notify((note || `${state.blocks.length} sottotitoli generati e sincronizzati con l'audio.`) + info, note ? 'warn' : 'ok');
 }
 
 export async function runAuto() {
@@ -111,7 +119,7 @@ export async function runAuto() {
   let res;
   try {
     if (!(await ensureServer())) throw new UserError(`Il motore AI locale non risponde: ${REOPEN}, poi premi di nuovo Start.`);
-    res = await runTranscribe('');
+    res = await runTranscribe();
     const words = applyCorrections(within(cleanWords(res.words), state.video.duration), vocab.get().corrections).map((w) => ({ ...w, word: String(w.word).replace(/[,;]+/g, '').trim() })).filter((w) => w.word);
     if (!words.length) {
       throw new UserError('Nessuna parola riconosciuta nell\'audio (es. ritornello molto effettato o solo beat). Passa a "Manual", scrivi il testo e premi Start: le frasi verranno allineate all\'audio.');

@@ -3,7 +3,8 @@
 - build_prompt: suggerimento iniziale per Whisper (genere, vocabolario dell'utente, testo scritto dall'utente);
 - clean: filtro anti-allucinazioni (frasi fantasma note, segmenti di silenzio, eco del prompt, loop, parole fuori durata);
 - score: confidenza complessiva di una trascrizione (per scegliere tra voce separata e mix);
-- fill_gaps: integra nella trascrizione scelta le parole sicure dell'altra che cadono in un suo buco."""
+- fill_gaps: integra nella trascrizione scelta le parole sicure dell'altra che cadono in un suo buco;
+- voice_spans: intervalli con voce ricavati dal log di ffmpeg silencedetect."""
 import re
 import unicodedata
 
@@ -25,6 +26,7 @@ GENRE_HINT = {
 BASE_VOCAB = ("frate", "fra", "bro", "zio", "flow", "drip", "cash", "money", "gang", "street",
               "baby", "skrrt", "yeah", "ehi", "ok")
 PROMPT_MAX_CHARS = 700   # ~200 token: Whisper usa al massimo 223 token di prompt
+SILENCE = re.compile(r"silence_(start|end):\s*(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)")
 
 
 def norm(s: str) -> str:
@@ -150,3 +152,25 @@ def fill_gaps(primary: list, secondary: list, min_prob: float = 0.6, min_gap: fl
     extra = [w for w in secondary if _has_word(w) and w.get("prob", 0) >= min_prob
              and any(a + 0.05 <= w["start"] and w["end"] <= b - 0.05 for a, b in gaps)]
     return sorted(prim + [dict(w) for w in extra], key=lambda w: w["start"])
+
+
+def voice_spans(log: str, total: float, min_len: float = 0.15) -> list:
+    """Intervalli [inizio, fine] con voce = complemento dei silenzi riportati da silencedetect.
+    Un silence_start senza silence_end è silenzio fino alla fine; gli intervalli più corti di min_len si scartano."""
+    silences, start = [], None
+    for kind, value in SILENCE.findall(log or ""):
+        t = float(value)
+        if kind == "start":
+            start = t
+        elif start is not None:
+            silences.append((start, t))
+            start = None
+    if start is not None:
+        silences.append((start, total))
+    spans, cursor = [], 0.0
+    for a, b in silences + [(total, total)]:
+        end = min(a, total)
+        if end - cursor >= min_len:
+            spans.append([round(cursor, 3), round(end, 3)])
+        cursor = max(cursor, b)
+    return spans

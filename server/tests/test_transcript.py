@@ -10,7 +10,7 @@ SERVER_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, SERVER_DIR)
 
 import transcript  # noqa: E402
-from transcript import PROMPT_MAX_CHARS, GENRE_HINT, BASE_VOCAB, build_prompt, clean, score, fill_gaps, norm  # noqa: E402
+from transcript import PROMPT_MAX_CHARS, GENRE_HINT, BASE_VOCAB, build_prompt, clean, score, fill_gaps, norm, voice_spans  # noqa: E402
 
 
 def w(word, start, end, prob=0.9):
@@ -186,6 +186,41 @@ class TestFillGaps(unittest.TestCase):
         sec = [w("x", 0, 1, 0.1), w("y", 2, 3, 0.9)]
         out = fill_gaps([], sec)
         self.assertEqual([x["word"] for x in out], ["x", "y"])
+
+
+def sil(*pairs):
+    """Log di silencedetect: coppie (inizio, fine); fine None = silenzio fino alla fine senza silence_end."""
+    out = ["Input #0, wav, from 'vocals.w16k.wav':"]
+    for a, b in pairs:
+        out.append(f"[silencedetect @ 0x55d5] silence_start: {a}")
+        if b is not None:
+            out.append(f"[silencedetect @ 0x55d5] silence_end: {b} | silence_duration: 1")
+    return "\n".join(out)
+
+
+class TestVoiceSpans(unittest.TestCase):
+    def test_complemento_dei_silenzi(self):
+        self.assertEqual(voice_spans(sil((2, 3), (5, 6)), 10), [[0.0, 2.0], [3.0, 5.0], [6.0, 10.0]])
+
+    def test_silenzio_iniziale_e_start_leggermente_negativo(self):
+        for start in ("0", "-0.00133333", "-2.26757e-05"):
+            self.assertEqual(voice_spans(sil((start, 2.5)), 6), [[2.5, 6.0]], start)
+
+    def test_start_senza_end(self):
+        self.assertEqual(voice_spans(sil((4, None)), 10), [[0.0, 4.0]])
+
+    def test_tutto_silenzio(self):
+        self.assertEqual(voice_spans(sil((0, 10)), 10), [])
+        self.assertEqual(voice_spans(sil((-0.001, None)), 10), [])
+
+    def test_nessun_silenzio(self):
+        self.assertEqual(voice_spans("", 7.12345), [[0.0, 7.123]])
+
+    def test_oltre_la_durata(self):
+        self.assertEqual(voice_spans(sil((9, 10)), 6), [[0.0, 6.0]])
+
+    def test_arrotonda_e_scarta_i_brevi(self):
+        self.assertEqual(voice_spans(sil((1.00049, 2), (2.1, 3.00051)), 5), [[0.0, 1.0], [3.001, 5.0]])
 
 
 if __name__ == "__main__":

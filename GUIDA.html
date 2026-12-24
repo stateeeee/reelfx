@@ -128,7 +128,7 @@
         <li><b>Carica Audio</b> (facoltativo): la traccia del brano (WAV, MP3, M4A…). Sostituisce l'audio del video sia per l'analisi AI sia nell'export. Utile quando la clip è girata in playback con audio sporco.</li>
         <li><b>Sottotitoli</b>, due modalità:
           <ul>
-            <li><b>Manual</b>: scrivi o incolla il testo; ogni <b>virgola</b> separa una frase che appare in sequenza. Puoi anche usare <b>Importa script</b> (.txt, .md, .pdf, .docx). Le frasi vengono sincronizzate con la voce se il motore AI è attivo. Il testo che scrivi prima di caricare il video resta. Se premi <b>Elimina</b> o <b>Importa script</b> per sbaglio, clicca nella casella di testo e premi <kbd>⌘</kbd> <kbd>Z</kbd> (<kbd>Ctrl</kbd> <kbd>Z</kbd> su Windows).</li>
+            <li><b>Manual</b>: scrivi o incolla il testo; ogni <b>virgola</b> separa una frase che appare in sequenza. Puoi anche usare <b>Importa script</b> (.txt, .md, .pdf, .docx). Le frasi vengono sincronizzate con la voce se il motore AI è attivo. Puoi incollare il <b>testo della canzone intera</b>, una frase per riga: l'app usa solo le frasi cantate nel video e ti dice quante ne ha saltate. Il testo che scrivi prima di caricare il video resta. Se premi <b>Elimina</b> o <b>Importa script</b> per sbaglio, clicca nella casella di testo e premi <kbd>⌘</kbd> <kbd>Z</kbd> (<kbd>Ctrl</kbd> <kbd>Z</kbd> su Windows).</li>
             <li><b>Ai Analysis</b>: scegli la lingua e premi <b>Start</b>. ReelFX separa la voce, la trascrive parola per parola e crea i blocchi da solo. Mentre lavora puoi premere <b>Annulla</b>, accanto alla percentuale: i sottotitoli restano com'erano.</li>
           </ul></li>
         <li><b>Export Preferences</b>: controlla il riepilogo e premi <b>Start Editing Reel</b> per generare i sottotitoli con template casuali e aprire l'editor.</li>
@@ -189,7 +189,7 @@
         <li>Pagina aperta prima del server, o server riavviato (anche durante l'analisi) → la pagina se ne accorge, ricarica il video e riparte.</li>
         <li>Analisi già fatta sullo stesso video → risultato istantaneo dalla cache, finché resta caricato lo stesso video (se ne carichi un altro, le trascrizioni precedenti vengono cancellate). I risultati vuoti non vengono salvati: ritentare riparte da capo.</li>
       </ul>
-      <div class="note warn"><b>Limite noto:</b> ritornelli cantati con molto autotune o effetti possono non essere capiti da Whisper. In quel caso usa <b>Manual</b>: scrivi il testo e premi Start, le frasi vengono comunque allineate alla voce dove possibile (altrimenti distribuite in modo uniforme).</div>
+      <div class="note warn"><b>Limite noto:</b> ritornelli cantati con molto autotune o effetti possono non essere capiti da Whisper. In quel caso usa <b>Manual</b>: scrivi il testo e premi Start, le frasi vengono comunque allineate alla voce dove possibile (altrimenti distribuite nei punti in cui c'è voce).</div>
 
       <h3>Precisione trascrizione</h3>
       <ul>
@@ -293,7 +293,7 @@
     ['Ai Analysis', 'Sottotitoli › Ai Analysis › lingua Italiano › Start.', 'Barra: Carico il video › Separo la voce › Trascrivo; poi si apre l\'editor con i sottotitoli sincronizzati.'],
     ['Cache', 'Back › Ai Analysis › Start di nuovo sullo stesso video.', 'Il risultato arriva quasi subito (cache).'],
     ['Traccia audio', 'In Configurazione carica la traccia audio del brano, poi Ai Analysis › Start.', 'La trascrizione usa la traccia caricata (riascolta: l\'audio in anteprima è quello del brano).'],
-    ['Manual', 'Passa a Manual, scrivi 4-5 frasi separate da virgole, premi Start Editing Reel.', 'Le frasi appaiono in ordine e allineate alla voce (o distribuite in modo uniforme, con avviso).'],
+    ['Manual', 'Passa a Manual, scrivi 4-5 frasi separate da virgole, premi Start Editing Reel.', 'Le frasi appaiono in ordine e allineate alla voce (o distribuite dove c\'è voce, con avviso).'],
     ['Importa script', 'Manual › Importa script › scegli un .txt, .pdf o .docx.', 'Il testo appare nella casella, una frase per riga.'],
     ['Template', 'Nell\'editor clicca un sottotitolo, poi un template nella griglia.', 'Il sottotitolo cambia subito animazione.'],
     ['Testo', 'Doppio clic su un sottotitolo, cambia una parola, Invio.', 'Il testo si aggiorna sul canvas e nella timeline.'],
@@ -320,6 +320,7 @@
     ['Video HDR', 'Carica un video HDR girato con l\'iPhone, crea i sottotitoli ed esporta.', 'Il file esportato ha gli stessi colori dell\'anteprima.'],
     ['Progetti dopo un aggiornamento', 'Dopo un aggiornamento dell\'app, riaprila e carica un video su cui avevi già lavorato.', 'I sottotitoli sono ancora lì.'],
     ['Windows', 'Su un PC Windows: installa l\'app, fai Ai Analysis, esporta e chiudi la finestra.', 'Installazione, analisi, export (in Video\\ReelFX) e chiusura funzionano.'],
+    ['Testo della canzone intera', 'In Manual incolla tutto il testo della canzone, una frase per riga, con un video che ne contiene solo un pezzo.', 'Compaiono solo le frasi cantate nel video, a tempo con la voce e non durante l\'intro strumentale; il messaggio dice quante sono state saltate.'],
   ];
   const KEY = 'reelfx-guida-test';
   const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } })();

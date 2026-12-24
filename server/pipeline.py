@@ -14,7 +14,10 @@ Robustezza ("Ai Analysis" deve funzionare sempre):
 Precisione: prompt iniziale (genere + vocabolario + testo dell'utente), audio preparato per Whisper
 (mono 16 kHz, passa-alto, loudnorm, silenzio ai bordi), filtro anti-allucinazioni (transcript.py),
 Whisper su voce separata E mix con scelta per confidenza e riempimento dei buchi; modalità "precise"
-con whisper-large-v3 completo e htdemucs_ft."""
+con whisper-large-v3 completo e htdemucs_ft.
+
+Oltre alle parole il risultato ha "voice": gli intervalli in cui c'è voce (silencedetect sulla voce separata), per
+piazzare i sottotitoli dove si canta anche quando Whisper non riconosce le parole."""
 import json
 import os
 import re
@@ -37,7 +40,7 @@ PCT = re.compile(r"(\d{1,3})%\|")
 ProgressCb = Callable[[str, float], None]
 MIN_WORDS = 3   # sotto questa soglia la trascrizione della sola voce si considera fallita
 PAD = 0.5       # secondi di silenzio aggiunti ai bordi: le clip tagliate a metà parola confondono Whisper
-PIPELINE_VERSION = 3   # cambia la chiave della cache quando cambia la logica
+PIPELINE_VERSION = 4   # cambia la chiave della cache quando cambia la logica
 QUALITY = {   # "fast" = default; "precise" = modelli più grandi (più lenti, ~3 GB in più da scaricare)
     "fast": {"whisper": WHISPER_REPO, "demucs": "htdemucs", "demucs_x": 12},
     "precise": {"whisper": WHISPER_REPO_PRECISE, "demucs": "htdemucs_ft", "demucs_x": 48},
@@ -264,10 +267,32 @@ def _whisper_clean(audio: Path, language: str, out_json: Path, on_pct, repo: str
     return res, words, removed
 
 
+def voice_activity(voc: Path, duration: float) -> list:
+    """Intervalli (secondi del video) in cui la voce separata non è in silenzio. Si analizza la voce così com'è, non
+    l'audio preparato per Whisper: loudnorm porta i residui del beat al volume della voce e l'intro sembrerebbe cantata.
+    Un errore dà [] e non ferma la trascrizione."""
+    try:
+        # non run_tool: tiene solo gli ultimi 3000 caratteri e con molte pause si perderebbero le prime
+        # (le righe di silencedetect escono a livello info: niente -v error)
+        p = spawn([FFMPEG, "-hide_banner", "-nostats", "-protocol_whitelist", "file,pipe", "-i", str(voc),
+                   "-af", "silencedetect=noise=-35dB:d=0.5", "-f", "null", "-"],
+                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        try:
+            err = p.communicate(timeout=600)[1].decode("utf-8", "replace")
+        finally:
+            finish(p)
+        if p.returncode != 0:
+            raise RuntimeError(err.strip()[-300:] or f"rc={p.returncode}")
+        return tx.voice_spans(err, duration)
+    except Exception as e:  # noqa
+        log(f"Rilevamento della voce non riuscito ({voc}): {e}")
+        return []
+
+
 def transcribe(upload_id: str, language: str, progress: ProgressCb, lyrics: str = "",
                vocab: Optional[list] = None, quality: str = "fast") -> dict:
-    """lyrics = testo scritto dall'utente (modalità Start: guida Whisper); vocab = parole/nomi ricorrenti
-    dell'utente; quality = "fast" | "precise"."""
+    """lyrics = testo da suggerire a Whisper (l'interfaccia non lo manda: SPEC §9); vocab = parole/nomi ricorrenti
+    dell'utente; quality = "fast" | "precise". "voice" = intervalli con voce ([] senza voce separata)."""
     q = QUALITY.get(quality, QUALITY["fast"])
     src = source_path(upload_id)
     if src is None:
@@ -359,6 +384,7 @@ def transcribe(upload_id: str, language: str, progress: ProgressCb, lyrics: str 
 
     result = {
         "words": words,
+        "voice": voice_activity(voc, duration) if voc is not None else [],
         "text": " ".join(w["word"] for w in words),
         "language": language,
         "vocalsSeparated": use_vocals,

@@ -204,5 +204,71 @@ class ProbeTest(Base):
         self.assertEqual((info["width"], info["height"], info["fps"]), (85, 48, 25.0))
 
 
+@unittest.skipUnless(HAVE_FFMPEG, "ffmpeg non installato")
+class VoiceActivityTest(Base):
+    def tone(self, name, expr, seconds) -> Path:
+        out = self.tmp / name
+        ffmpeg("-f", "lavfi", "-i", f"aevalsrc='0.5*sin(2*PI*440*t)*({expr})':s=44100:d={seconds}",
+               "-c:a", "pcm_s16le", out)
+        return out
+
+    def assert_spans(self, got, expected, delta=0.15):
+        self.assertEqual(len(got), len(expected), got)
+        for g, e in zip(got, expected):
+            self.assertAlmostEqual(g[0], e[0], delta=delta, msg=got)
+            self.assertAlmostEqual(g[1], e[1], delta=delta, msg=got)
+
+    def test_spans_where_there_is_sound(self):
+        voc = self.tone("vocals.wav", "between(t,2,5)+between(t,7,8)", 10)
+        self.assert_spans(pipeline.voice_activity(voc, 10.0), [[2, 5], [7, 8]])
+
+    def test_beat_residue_on_the_intro_is_not_voice(self):
+        """Residuo del beat a -45 dB nella voce separata: neanche con l'audio normalizzato accanto diventa voce."""
+        voc = self.tone("vocals.wav", "if(lt(t,8),0.01,1)", 20)
+        pipeline.prepare_for_whisper(voc, voc.with_name("vocals.w16k.wav"))
+        self.assert_spans(pipeline.voice_activity(voc, 20.0), [[8, 20]])
+
+    def test_silence_only(self):
+        self.assertEqual(pipeline.voice_activity(self.tone("vocals.wav", "0", 3), 3.0), [])
+
+    def test_many_pauses_are_all_kept(self):
+        """Il log di silencedetect supera i 3000 caratteri: le prime pause non si devono perdere."""
+        voc = self.tone("vocals.wav", "lt(mod(t,1.5),0.6)", 60)
+        got = pipeline.voice_activity(voc, 60.0)
+        self.assertEqual(len(got), 40)
+        self.assert_spans(got[:2], [[0, 0.6], [1.5, 2.1]])
+
+    def test_error_gives_empty_list(self):
+        self.assertEqual(pipeline.voice_activity(self.tmp / "manca.wav", 5.0), [])
+        self.assertIn("voce non riuscito", common.LOG.read_text(encoding="utf-8"))
+
+    def transcribe_without_words(self, demucs_ok):
+        """transcribe() con Demucs e Whisper finti: Whisper non riconosce nessuna parola."""
+        uploads, cache = self.tmp / "uploads", self.tmp / "cache"
+        (uploads / "abc").mkdir(parents=True)
+        cache.mkdir()
+        self.tone("uploads/abc/source.wav", "between(t,1,2)", 3)
+
+        def separate(wav, outdir, *a):
+            if not demucs_ok:
+                return None, "", "rotto"
+            voc = outdir / "htdemucs" / "vocals.wav"
+            voc.parent.mkdir(parents=True)
+            shutil.copyfile(wav, voc)
+            return voc, "cpu", ""
+        with mock.patch.multiple(pipeline, UPLOADS=uploads, CACHE=cache, separate_vocals=separate,
+                                 probe=lambda p: {"duration": 3.0}, whisper=lambda *a, **k: {"words": []}):
+            result = pipeline.transcribe("abc", "it", lambda s, p: None)
+        self.assertEqual(result["words"], [])
+        self.assertEqual(list(cache.iterdir()), [])
+        return result
+
+    def test_transcribe_without_words_still_returns_voice(self):
+        self.assert_spans(self.transcribe_without_words(True)["voice"], [[1, 2]])
+
+    def test_transcribe_without_demucs_has_no_voice(self):
+        self.assertEqual(self.transcribe_without_words(False)["voice"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

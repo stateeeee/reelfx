@@ -95,6 +95,21 @@ test('testo manuale: sottotitoli allineati alla voce, editor senza errori', asyn
   p.clean();
 });
 
+test('testo della canzone intera: restano solo le frasi cantate nel video, a tempo', async (t) => {
+  const p = await open(t);
+  const altre = (n) => Array.from({ length: 12 }, (_, i) => `riga ${n} mai cantata qui numero ${i}`).join('\n');
+  let sent = null;
+  p.on('request', (r) => { if (r.url().endsWith('/api/transcribe')) sent = r.postDataJSON(); });
+  await p.make(clip('intera.webm'), `${altre('prima')}\nsto contando i soldi\nnon mi fermo più\nquesta notte è nostra\n${altre('dopo')}`);
+  const b = await p.blocks();
+  assert.deepEqual(b.map((x) => x.text), ['sto contando i soldi', 'non mi fermo più', 'questa notte è nostra']);
+  const passo = await p.st((s) => s.video.duration / 13);   // voce finta: 13 parole equidistanti
+  [0, 4, 8].forEach((k, i) => assert.ok(Math.abs(b[i].start - k * passo) < 0.25, JSON.stringify(b)));
+  assert.match(await p.msg(), /3 frasi cantate in questo video, le altre 24 .* saltate/);
+  assert.ok(sent && !sent.lyrics, 'il testo non va suggerito a Whisper');
+  p.clean();
+});
+
 test('Ai Analysis: trascrizione, blocchi e testo', async (t) => {
   const p = await open(t);
   await p.load(clip('auto.webm'));

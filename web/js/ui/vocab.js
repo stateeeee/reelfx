@@ -30,7 +30,7 @@ export const learn = (oldText, newText) => {
 };
 export const resetCorrections = () => set({ corrections: {} });
 export const correctionCount = () => Object.keys(get().corrections).length;
-export function transcribeExtras(lyrics = '') {
+export function transcribeExtras() {
   const s = get();
-  return { lyrics: String(lyrics || ''), vocab: hintWords(s.vocab, s.corrections), quality: s.quality };
+  return { vocab: hintWords(s.vocab, s.corrections), quality: s.quality };
 }

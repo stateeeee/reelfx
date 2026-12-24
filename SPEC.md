@@ -72,7 +72,7 @@ Chrome di sistema: `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
    **Annulla** durante analisi ed export (`state.busy.cancel`, `cancelExport`) → `POST /api/jobs/{job}/cancel`.
    Autosalvataggio (`ui/project.js`): chiave `reelfx:project:<nome>|<dimensione>`; se manca, si parte da una copia del progetto con stesso nome e durata ±1 s; memoria piena = si elimina il progetto più vecchio.
    Errori del motore: l'anteprima salta il blocco, l'export si ferma e dice quale sottotitolo.
-7. Con testo manuale, **Start** chiede al server la trascrizione con timestamp e **allinea** i blocchi all'audio; se il server non è disponibile distribuisce i blocchi uniformemente sulla durata.
+7. Con testo manuale, **Start** chiede al server la trascrizione con timestamp e **allinea** i blocchi all'audio; se il testo è quello della canzone intera usa solo le righe cantate nel video; se le parole non si riconoscono distribuisce i blocchi dove c'è voce; se il server non è disponibile, uniformemente sulla durata.
 
 ## 3. Dati sorgente: tools/aedump/*.json
 
@@ -202,11 +202,12 @@ Variabili per i test: `REELFX_PORT`, `REELFX_WORK`, `REELFX_PY` (Python per Demu
 - `POST /api/upload/{id}/audio?name=<nome>` (corpo = traccia separata, ≤ 1 GB) → `{ok, duration}`; `DELETE /api/upload/{id}/audio`
 - `POST /api/jobs/{job}/cancel` → ferma il lavoro (in coda, in corso o export che sta ricevendo i frame) e i suoi processi
 - `POST /api/transcribe {id, language: "it"|"auto"|"en", lyrics?: string, vocab?: string[], quality?: "fast"|"precise"}` → `{job}`; `GET /api/jobs/{job}` → `{status: queued|running|done|error|cancelled, stage, progress 0..1, result?, error?}`;
-  result = `{ words: [{word, join, start, end, prob}], text, language, vocalsSeparated, quality, scores: {vocals, mix, added}, timings, warning? }`
+  result = `{ words: [{word, join, start, end, prob}], text, language, vocalsSeparated, quality, scores: {vocals, mix, added}, timings, voice: [[inizio, fine], ...], warning? }`
   (cache in `.work/cache/<id>_<lingua>_<hash>.json`, hash di versione pipeline + qualità + prompt + file audio; i risultati vuoti non vanno in cache)
   - `join: true` = la parola continua la precedente senza spazio ("un" + "'altra"). I file derivati stanno in `uploads/<id>/a_<hash del file audio>/` (`audio_dir`): cambiando traccia non si riusano mai quelli vecchi.
   - La traccia separata si analizza solo per la durata del video + 1 s. L'audio del video che parte in ritardo viene riempito di silenzio (tempi allineati al video).
-  - `lyrics` = testo scritto dall'utente (modalità Start), `vocab` = parole ricorrenti + correzioni apprese (`web/js/layout/corrections.js`).
+  - `voice` = tratti in cui la voce separata non è in silenzio (`transcript.voice_spans`; `[]` se Demucs non è riuscito).
+  - `lyrics` = testo da suggerire a Whisper: l'interfaccia **non lo manda** (con la canzone intera nel prompt Whisper può "sentire" le prime righe già sul beat); Start usa la stessa trascrizione di Ai Analysis. `vocab` = parole ricorrenti + correzioni apprese (`web/js/layout/corrections.js`).
   - Prompt iniziale per Whisper (`transcript.build_prompt`): genere trap/rap + `vocab` + `lyrics` in coda (massimo 700 caratteri).
   - Audio per Whisper (`prepare_for_whisper`): mono 16 kHz, passa-alto 70 Hz, loudnorm, 0.5 s di silenzio ai bordi; i timestamp vengono riallineati (sottratto il padding).
   - Whisper gira sia sulla voce separata sia sul mix. Vince la trascrizione con punteggio (somma delle probabilità) più alto, con preferenza alla voce (x1.15); le parole sicure dell'altra (prob ≥ 0.6) riempiono i buchi ≥ 0.8 s.
@@ -242,9 +243,13 @@ export function parseManualText(text) -> string[]           // blocchi: separati
 export function splitPieces(phrase, slotCount) -> string[]  // §6: parole divise in slotCount gruppi bilanciati in ordine
 export function segmentTranscript(words, opts) -> [{ text, start, end }]   // words = [{word,start,end}] da Whisper
      // opts = { maxWords: 4, maxChars: 24, pauseGap: 0.35 }; spezza su pause, punteggiatura, limiti
-export function alignBlocks(blockTexts, words, videoDuration) -> [{ text, start, end }]
+export function alignBlocks(blockTexts, words, videoDuration, voice?) -> [{ text, start, end }] + { matchRatio, unmatched, dropped }
      // allinea i blocchi scritti a mano alle parole trascritte (match fuzzy normalizzato, accenti/slang);
      // blocchi non trovati interpolati tra i vicini, con almeno 0.45 s l'uno (presi dalla coda del precedente) se c'è posto
+     // il testo può essere la canzone intera: si cerca il tratto cantato nella clip e le righe fuori non vengono restituite (dropped = quante);
+     // in testa/coda restano solo le righe coperte da parole udite non abbinate o da voce (voice = [[inizio, fine], ...] dal server)
+     // matchRatio = quota di parole ritrovate nel tratto cantato; unmatched = testo di un'altra canzone → distributeOnVoice
+export function distributeOnVoice(blockTexts, spans, videoDuration) -> [{ text, start, end }]   // come distributeEvenly ma solo dove c'è voce
 export function distributeEvenly(blockTexts, videoDuration) -> [{ text, start, end }]   // pesato sul numero di caratteri
 export function finalizeTiming(blocks, videoDuration) -> blocks   // durata minima 0.6 s, niente sovrapposizioni, dentro [0, durata]
      // rap troppo fitto per 0.6 s a blocco: gli inizi restano a tempo, distanziati di almeno 0.25 s

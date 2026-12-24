@@ -45,6 +45,7 @@ export function distributeEvenly(texts, D) {
   const tot = texts.reduce((s, t) => s + t.length, 0) || 1; let t0 = 0;
   return texts.map((t) => { const d = D * t.length / tot, o = { text: t, start: t0, end: t0 + d }; t0 += d; return o; });
 }
+export const distributeOnVoice = (texts, spans, D) => distributeEvenly(texts, D);
 export function finalizeTiming(blocks, D) {
   const out = blocks.map((b) => ({ ...b })).sort((a, b) => a.start - b.start);
   for (let i = 0; i < out.length; i++) {

@@ -225,11 +225,11 @@ test('assignTemplates: 2 template alternati, 1 template, nessun template', () =>
   assert.equal(assignTemplates(mkBlocks(2), [], 5).length, 2);
 });
 
-test('alignBlocks: testo non presente nell\'audio -> distribuzione uniforme su tutta la durata', () => {
+test('alignBlocks: testo non presente nell\'audio -> distribuito dove c\'è voce, non da 0', () => {
   const words = mk('bolla perche la mia gente sai gia che lavora', 1);
   const r = alignBlocks(['uno due tre', 'quattro cinque sei', 'sette otto nove'], words, 12);
-  assert.ok(r.matchRatio < 0.25);
-  assert.equal(r[0].start, 0); assert.equal(r[2].end, 12);
+  assert.ok(r.matchRatio < 0.25 && r.unmatched);
+  assert.equal(r[0].start, 1); assert.equal(r[2].end, words[words.length - 1].end);
   const ok = alignBlocks(['la mia gente', 'sai gia che'], words, 12);
   assert.ok(ok.matchRatio > 0.9);
 });
