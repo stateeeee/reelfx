@@ -1,6 +1,6 @@
 // Export: overlay trasparente per ogni frame alla risoluzione di output, inviato a lotti al server.
 import * as api from '../api.js';
-import { state } from './state.js';
+import { state, keepsVideoAudio } from './state.js';
 import { drawOverlayOpacity } from './render.js';
 import { ensureUploaded } from './upload.js';
 import { exportFps, frameCount } from '../layout/frames.js';
@@ -27,7 +27,8 @@ export async function runExport(onProgress) {
     check();
     const v = state.video, W = state.W, H = state.H, dur = v.duration;
     const fps = exportFps(v.fps), N = frameCount(dur, fps);
-    const start = () => api.exportStart({ id: state.serverId, width: W, height: H, fps, duration: dur, videoOpacity: state.videoOpacity ?? 100 });
+    const start = () => api.exportStart({ id: state.serverId, width: W, height: H, fps, duration: dur, videoOpacity: state.videoOpacity ?? 100,
+      audioOffset: state.audio?.offset ?? 0, videoAudio: keepsVideoAudio(state.audio) });
     let r;
     try { r = await start(); }
     catch (e) {

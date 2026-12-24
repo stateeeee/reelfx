@@ -49,8 +49,8 @@ Chrome di sistema: `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
    `?aspect=16:9|9:16` apre direttamente l'editor (usato dagli E2E). Gli ID degli elementi dell'editor sono invariati.
 1. Formato (`web/js/ui/aspects.js`): 16:9 1920×1080, 9:16 1080×1920, 4:3 1440×1080, 4:5 1080×1350, 5:4 1350×1080, 3:4 1080×1440, 1:1 1080×1080,
    Personalizzato = forma del video (lato lungo max 1920, pari). Il motore scala i template di larghezza/1920 come il plugin.
-   Traccia audio separata: in anteprima il video è muto e suona la traccia (parte a t=0); sul server `POST/DELETE /api/upload/{id}/audio`
-   (`extaudio.*`), usata da trascrizione ed export al posto dell'audio del video.
+   Traccia audio separata: in anteprima suona la traccia, messa a tempo con il video (`offset`, §9); dove la canzone non c'è (sigla, coda) si sente l'audio del video. Il secondo d'inizio si può scrivere a mano (`#cfgAudioOffset`, salvato per coppia video+traccia; vuoto = automatico); sul server `POST/DELETE /api/upload/{id}/audio`
+   (`extaudio.*`), usata da trascrizione ed export al posto dell'audio del video, con lo stesso spostamento.
 2. Layout: canvas a sinistra (occupa tutta l'altezza), pannello comandi a destra; uno **splitter trascinabile** tra i due.
    Il canvas mantiene l'aspect ratio scelto (letterbox) e si ridimensiona con lo splitter.
 3. Clic sul canvas vuoto → si apre il Finder (input file). Il video viene adattato in modalità *cover* (riempie e ritaglia al centro).
@@ -72,7 +72,7 @@ Chrome di sistema: `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
    **Annulla** durante analisi ed export (`state.busy.cancel`, `cancelExport`) → `POST /api/jobs/{job}/cancel`.
    Autosalvataggio (`ui/project.js`): chiave `reelfx:project:<nome>|<dimensione>`; se manca, si parte da una copia del progetto con stesso nome e durata ±1 s; memoria piena = si elimina il progetto più vecchio.
    Errori del motore: l'anteprima salta il blocco, l'export si ferma e dice quale sottotitolo.
-7. Con testo manuale, **Start** chiede al server la trascrizione con timestamp e **allinea** i blocchi all'audio; se il testo è quello della canzone intera usa solo le righe cantate nel video; se le parole non si riconoscono distribuisce i blocchi dove c'è voce; se il server non è disponibile, uniformemente sulla durata.
+7. Con testo manuale, **Start** chiede al server la trascrizione con timestamp e **allinea** i blocchi all'audio; se il testo è quello della canzone intera usa solo le righe cantate nel video; se le parole non si riconoscono distribuisce i blocchi dove c'è voce; se l'analisi non riesce o il server non è disponibile li distribuisce sulla durata della canzone (mai sulla sigla) e un errore avvisa che i sottotitoli NON sono a tempo.
 
 ## 3. Dati sorgente: tools/aedump/*.json
 
@@ -199,21 +199,25 @@ Variabili per i test: `REELFX_PORT`, `REELFX_WORK`, `REELFX_PY` (Python per Demu
 
 - `GET /api/health` → `{ok, version, platform: "mac"|"win", outDir, demucs, whisper, ffmpeg, whisperModel, preciseModel, demucsModel, busy}`
 - `POST /api/upload?name=<nome>` (corpo della richiesta = il file, niente multipart; ≤ 4 GB) → `{id, duration, fps, width, height, hasAudio}` (dimensioni come si vedono: rotazione e pixel non quadrati già applicati)
-- `POST /api/upload/{id}/audio?name=<nome>` (corpo = traccia separata, ≤ 1 GB) → `{ok, duration}`; `DELETE /api/upload/{id}/audio`
+- `POST /api/upload/{id}/audio?name=<nome>` (corpo = traccia separata, ≤ 1 GB) → `{ok, duration, offset, found}`; `DELETE /api/upload/{id}/audio`
+  - `offset` = secondi del video a cui parte la traccia (negativo: il video parte a canzone già iniziata, si salta l'inizio della traccia). `pipeline.song_offset` confronta la traccia con l'audio del video (`find_offset`, correlazione incrociata GCC-PHAT a 8 kHz, al massimo 900 s per file); `offset: 0, found: false` se il video è muto o è un altro brano (punteggio < 20). Il server non lo ricorda: il valore buono (trovato o scritto a mano) lo tiene il client in `state.audio.offset` e lo rimanda a `/api/transcribe` (`offset`) e a `/api/export/start` (`audioOffset`).
 - `POST /api/jobs/{job}/cancel` → ferma il lavoro (in coda, in corso o export che sta ricevendo i frame) e i suoi processi
-- `POST /api/transcribe {id, language: "it"|"auto"|"en", lyrics?: string, vocab?: string[], quality?: "fast"|"precise"}` → `{job}`; `GET /api/jobs/{job}` → `{status: queued|running|done|error|cancelled, stage, progress 0..1, result?, error?}`;
+- `POST /api/transcribe {id, language: "it"|"auto"|"en", lyrics?: string, vocab?: string[], quality?: "fast"|"precise", offset?: number}` → `{job}`; `GET /api/jobs/{job}` → `{status: queued|running|done|error|cancelled, stage, progress 0..1, result?, error?}`;
   result = `{ words: [{word, join, start, end, prob}], text, language, vocalsSeparated, quality, scores: {vocals, mix, added}, timings, voice: [[inizio, fine], ...], warning? }`
   (cache in `.work/cache/<id>_<lingua>_<hash>.json`, hash di versione pipeline + qualità + prompt + file audio; i risultati vuoti non vanno in cache)
   - `join: true` = la parola continua la precedente senza spazio ("un" + "'altra"). I file derivati stanno in `uploads/<id>/a_<hash del file audio>/` (`audio_dir`): cambiando traccia non si riusano mai quelli vecchi.
-  - La traccia separata si analizza solo per la durata del video + 1 s. L'audio del video che parte in ritardo viene riempito di silenzio (tempi allineati al video).
-  - `voice` = tratti in cui la voce separata non è in silenzio (`transcript.voice_spans`; `[]` se Demucs non è riuscito).
+  - La traccia separata si analizza solo per la durata del video + 1 s, a partire dal suo inizio (o da `-offset` se `offset` è negativo): la sigla non si analizza mai, e spostando la canzone in avanti si riusa l'analisi. `_in_video` porta i tempi da quelli della canzone a quelli del video. L'audio del video che parte in ritardo viene riempito di silenzio (tempi allineati al video).
+  - `voice` = tratti in cui la voce separata non è in silenzio (`transcript.voice_spans`; `[]` se Demucs non è riuscito). `failed` = motivo per cui Whisper non è riuscito pur avendo trovato la voce (`words: []`): il client mette il testo dove c'è voce e avvisa.
+  - `whisper_worker.py` scrive il risultato con un `replace`: se il file c'è, è completo. Se poi il programma non si chiude entro `EXIT_GRACE` (10 s) viene chiuso, senza rifare l'analisi.
   - `lyrics` = testo da suggerire a Whisper: l'interfaccia **non lo manda** (con la canzone intera nel prompt Whisper può "sentire" le prime righe già sul beat); Start usa la stessa trascrizione di Ai Analysis. `vocab` = parole ricorrenti + correzioni apprese (`web/js/layout/corrections.js`).
   - Prompt iniziale per Whisper (`transcript.build_prompt`): genere trap/rap + `vocab` + `lyrics` in coda (massimo 700 caratteri).
   - Audio per Whisper (`prepare_for_whisper`): mono 16 kHz, passa-alto 70 Hz, loudnorm, 0.5 s di silenzio ai bordi; i timestamp vengono riallineati (sottratto il padding).
+  - Su Windows `whisper_worker.load_audio` decodifica con ffmpeg e passa i campioni a faster-whisper, mai il percorso del file: faster-whisper lo aprirebbe con PyAV, incompatibile dalla 19 (`metadata_errors`).
   - Whisper gira sia sulla voce separata sia sul mix. Vince la trascrizione con punteggio (somma delle probabilità) più alto, con preferenza alla voce (x1.15); le parole sicure dell'altra (prob ≥ 0.6) riempiono i buchi ≥ 0.8 s.
   - Filtro anti-allucinazioni (`transcript.clean`): frasi fantasma ("Sottotitoli creati dalla comunità Amara.org", "Grazie per la visione"…), segmenti di silenzio, eco del vocabolario, loop di parole schiacciate, parole oltre la durata. Le rimozioni finiscono in `.work/reelfx.log`.
   - `quality`: `fast` (default) = whisper-large-v3-turbo + htdemucs; `precise` = whisper-large-v3-mlx + htdemucs_ft (~3-4 volte più lenta, ~3 GB al primo uso).
-- `POST /api/export/start {id, width, height, fps, duration, videoOpacity?}` → `{job}`; fps e numero di frame da `web/js/layout/frames.js` (`exportFps`, `frameCount`: coprono tutta la durata)
+- `POST /api/export/start {id, width, height, fps, duration, videoOpacity?, audioOffset?, videoAudio?}` → `{job}`; fps e numero di frame da `web/js/layout/frames.js` (`exportFps`, `frameCount`: coprono tutta la durata)
+  - Con la traccia separata: `audioOffset` = `offset` di sopra; `videoAudio: true` = dove la canzone non c'è resta l'audio del video (`export.song_filter`, passaggio di 10 ms). Se la canzone copre tutto il video e parte con lui, l'audio AAC si copia com'è.
 - `POST /api/export/{job}/frames` (multipart: più file `f_<indice>.png`, overlay trasparenti a risoluzione di output)
 - `POST /api/export/{job}/finish?frames=<n>` → `{job}`; se manca anche un solo frame l'export fallisce invece di spostare i sottotitoli (ffmpeg: video sorgente scalato/ritagliato in *cover* + overlay PNG + audio originale → scala lanczos, opacità video (`videoOpacity` 0-100, su nero) e overlay in RGB, H.264 High CRF 4 preset slow, yuv420p BT.709, audio AAC copiato (altrimenti AAC 320k), +faststart)
   - Colori: HDR (HLG/PQ) → SDR con la stessa curva dell'anteprima di Chrome (`write_hdr_lut`, LUT 3D); HD senza matrice dichiarata → BT.709, come il browser; pixel non quadrati allargati prima del *cover*.

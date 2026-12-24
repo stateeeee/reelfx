@@ -3,7 +3,7 @@
 H.264 High 4:2:0 a CRF molto basso (visivamente lossless) con preset lento: il vero H.264 lossless (qp 0) usa il
 profilo High 4:4:4 Predictive, che QuickTime, Instagram e i telefoni non riproducono. Scalatura lanczos, overlay
 composto in RGB (niente sbavature di colore sul testo) e una sola conversione finale in YUV BT.709. L'audio AAC
-viene copiato senza ricodifica; gli altri formati diventano AAC 320 kb/s.
+viene copiato senza ricodifica; gli altri formati, e la canzone separata da spostare, diventano AAC 320 kb/s.
 """
 import math
 import os
@@ -16,13 +16,14 @@ import unicodedata
 from pathlib import Path
 
 import common
-from common import EXPORTS, FFMPEG, OUT_DIR, ffprobe, log, ratio, video_stream
-from pipeline import ext_audio_path, source_path
+from common import EXPORTS, FFMPEG, OUT_DIR, ffprobe, log, probe_audio, ratio, video_stream
+from pipeline import ext_audio_path, offset_filter, source_path
 
 FRAME_RE = re.compile(r"f_([0-9]{1,7})\.png")
 VIDEO_CRF = "4"            # 0 = lossless matematico (non riproducibile ovunque); 4 = indistinguibile dalla sorgente
 VIDEO_PRESET = "slow"
 SCALE_FLAGS = "lanczos+accurate_rnd+full_chroma_int"
+FADE = 0.01                # secondi: passaggio tra audio del video e canzone (di netto si sentirebbe uno scatto)
 STALL = 600                # secondi senza alcun avanzamento dopo i quali ffmpeg si considera bloccato
 
 
@@ -33,12 +34,17 @@ def safe_name(s: str) -> str:
     return s or "video"
 
 
-def audio_codec(path: Path) -> str | None:
-    """Codec della prima traccia audio (es. "aac"), None se assente o se ffprobe fallisce."""
+def audio_stream(path: Path) -> dict:
+    """Prima traccia audio del file ({} se manca o se ffprobe fallisce)."""
     try:
-        return next((s.get("codec_name") for s in ffprobe(path).get("streams", []) if s.get("codec_type") == "audio"), None)
+        return next((s for s in ffprobe(path).get("streams", []) if s.get("codec_type") == "audio"), {})
     except (OSError, ValueError, RuntimeError):
-        return None
+        return {}
+
+
+def audio_codec(path: Path) -> str | None:
+    """Codec della prima traccia audio (es. "aac"), None se manca."""
+    return audio_stream(path).get("codec_name")
 
 
 # ---------------------------------------------------------------- colori della sorgente
@@ -106,7 +112,26 @@ def build_filter(W: int, H: int, fps: float, video_opacity: float = 100.0, pre: 
     return (bg + "[bg];"
             "[1:v]format=rgba[ov];"
             "[bg][ov]overlay=0:0:format=gbrp:eof_action=pass:repeatlast=0,"
-            f"scale=out_color_matrix=bt709:out_range=tv:flags={SCALE_FLAGS},format=yuv420p[v]")
+            f"scale=out_color_matrix=bt709:out_range=tv:flags={SCALE_FLAGS},"
+            # ffmpeg 8 scrive nell'MP4 i dati colore dei fotogrammi, non le opzioni: una sorgente HDR resterebbe "HDR"
+            "setparams=color_primaries=bt709:color_trc=bt709,format=yuv420p[v]")
+
+
+def song_filter(src: Path, song: Path, offset: float, keep: bool, dur: float) -> str:
+    """Filtri per la traccia separata (ingresso 2), che parte a offset secondi del video; "" = va presa così com'è.
+    keep = dove la canzone non c'è (sigla, coda) resta l'audio del video, come nell'anteprima."""
+    shift = offset_filter(offset)
+    own = audio_stream(src) if keep else {}
+    end = offset + (probe_audio(song)["duration"] or math.inf)
+    if not own or (offset <= 0 and end >= dur):   # non c'è altro da sentire
+        return f"[2:a:0]{shift}[a]" if shift else ""
+
+    def stereo(s: dict) -> str:   # il mono va sui due canali a volume pieno, come nel browser (aformat lo abbassa di 3 dB)
+        return "pan=stereo|c0=c0|c1=c0" if s.get("channels") == 1 else "aformat=channel_layouts=stereo"
+    gain = f"clip(({max(0.0, offset):.4f}-t)/{FADE},0,1)" + (f"+clip((t-{end:.4f})/{FADE},0,1)" if end < math.inf else "")
+    return (f"[0:a:0]aresample=48000:async=1:first_pts=0,{stereo(own)},asetnsamples=64,volume='{gain}':eval=frame[own];"
+            f"[2:a:0]{shift or 'anull'},aresample=48000,{stereo(audio_stream(song))}[song];"
+            "[own][song]amix=normalize=0[a]")
 
 
 def encode_args(copy_audio: bool) -> list[str]:
@@ -213,17 +238,18 @@ def _run_export(job: str, params: dict, orig_name: str, progress, expected: int 
         raise RuntimeError("Video non trovato: ricaricalo")
     folder = EXPORTS / job
     start = _first_frame(frames_dir(job), expected)
-    ext_audio = ext_audio_path(params["id"])   # canzone esterna: sostituisce l'audio del video
+    song = ext_audio_path(params["id"])   # canzone separata: sostituisce l'audio del video
+    mix = song_filter(src, song, params.get("audioOffset", 0.0), params.get("videoAudio", False), dur) if song else ""
     pre, opt = source_filters(video_stream(ffprobe(src)) or {}, folder)
     tmp = folder / "out.mp4"
     cmd = [FFMPEG, "-y", "-v", "error", "-nostats", "-progress", "pipe:1",
            "-protocol_whitelist", "file,pipe", "-i", str(src),
            "-framerate", f"{fps:.6f}", "-start_number", str(start), "-i", os.path.join("frames", "f_%d.png")]
-    if ext_audio is not None:
-        cmd += ["-protocol_whitelist", "file,pipe", "-i", str(ext_audio)]
-    cmd += ["-filter_complex", build_filter(W, H, fps, params.get("videoOpacity", 100), pre, opt),
-            "-map", "[v]", "-map", "2:a:0" if ext_audio is not None else "0:a:0?", "-t", f"{dur:.4f}",
-            *encode_args(audio_codec(ext_audio or src) == "aac"), str(tmp)]
+    if song:
+        cmd += ["-protocol_whitelist", "file,pipe", "-i", str(song)]
+    cmd += ["-filter_complex", ";".join(filter(None, (build_filter(W, H, fps, params.get("videoOpacity", 100), pre, opt), mix))),
+            "-map", "[v]", "-map", "[a]" if mix else "2:a:0" if song else "0:a:0?", "-t", f"{dur:.4f}",
+            *encode_args(not mix and audio_codec(song or src) == "aac"), str(tmp)]
     _encode(cmd, folder, max(1.0, dur * fps), progress)
     if not tmp.exists():
         raise RuntimeError("codifica non riuscita (ffmpeg): file non creato")

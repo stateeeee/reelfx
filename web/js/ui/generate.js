@@ -40,7 +40,7 @@ async function ensureServer() {
 async function transcribeOnce(reload = false) {
   setBusy({ label: 'Carico il video sul motore AI…', progress: null });
   await ensureUploaded(reload);
-  const { job } = await api.transcribe(state.serverId, state.language, vocab.transcribeExtras());
+  const { job } = await api.transcribe(state.serverId, state.language, { ...vocab.transcribeExtras(), offset: state.audio?.offset ?? 0 });
   const cancel = () => api.cancelJob(job).catch(() => {});
   return api.pollJob(job, (j) => setBusy({ label: stageLabel(j), progress: typeof j.progress === 'number' ? j.progress : null, cancel }));
 }
@@ -63,6 +63,9 @@ function begin(label) {
 }
 /** Parole dentro la durata del video (una canzone intera caricata come traccia separata dura di più). */
 const within = (words, D) => words.filter((w) => w.start < D).map((w) => ({ ...w, end: Math.min(w.end, D) }));
+/** Dove mettere il testo quando non si sa dove si canta: per la durata della canzone, mai sulla sigla del video. */
+const songSpan = (D) => { const a = state.audio; return [a ? { start: a.offset, end: a.offset + a.duration } : { start: 0, end: D }]; };
+const SPREAD = 'Sono distribuiti in modo uniforme.';
 
 function finish(blocks, noCheckpoint = false) {
   const { layout, engine } = deps;
@@ -81,7 +84,7 @@ export async function runStart() {
   const texts = layout.parseManualText(state.text);
   if (!texts.length) throw new UserError('Scrivi il testo nella casella: le virgole separano i blocchi.');
   const D = state.video.duration;
-  let blocks = null, note = '', info = '';
+  let blocks = null, note = '', info = '', failed = false;
   begin('Preparo i blocchi…');
   try {
     if (await ensureServer()) {
@@ -99,17 +102,18 @@ export async function runStart() {
           if (blocks.dropped) info = ` Usate le ${blocks.length} frasi cantate in questo video, le altre ${blocks.dropped} del testo sono state saltate.`;
         } else if (voice.length) {
           blocks = layout.distributeOnVoice(texts, voice.map(([start, end]) => ({ start, end })), D);
-          note = 'Parole non riconosciute nell\'audio: sottotitoli distribuiti dove c\'è voce, controlla i tempi nella timeline.';
-        } else note = 'Nessuna parola riconosciuta nell\'audio: distribuzione uniforme.';
+          note = `${res.failed ? `Le parole non si sono potute riconoscere (${res.failed})` : 'Parole non riconosciute nell\'audio'}: sottotitoli distribuiti dove c'è voce, controlla i tempi nella timeline.`;
+        } else { failed = true; note = `I sottotitoli NON sono a tempo: nell'audio non si riconosce nessuna parola. ${SPREAD}`; }
       } catch (e) {
         if (e.code === 'cancelled') throw e;
-        note = `Allineamento all'audio non riuscito (${e.message}): distribuzione uniforme.`;
+        failed = true;
+        note = `I sottotitoli NON sono a tempo: l'analisi dell'audio non è riuscita (${e.message}). ${SPREAD} Premi di nuovo Start per riprovare.`;
       }
-    } else note = 'Server non disponibile: i blocchi sono distribuiti uniformemente sulla durata.';
-    if (!blocks) blocks = layout.distributeEvenly(texts, D);
+    } else { failed = true; note = `I sottotitoli NON sono a tempo: il motore AI locale non risponde. ${SPREAD} Per riprovare ${REOPEN}, poi premi di nuovo Start.`; }
+    if (!blocks) blocks = layout.distributeOnVoice(texts, songSpan(D), D);
     finish(blocks);
   } finally { setBusy(null); }
-  notify((note || `${state.blocks.length} sottotitoli generati e sincronizzati con l'audio.`) + info, note ? 'warn' : 'ok');
+  notify((note || `${state.blocks.length} sottotitoli generati e sincronizzati con l'audio.`) + info, failed ? 'error' : note ? 'warn' : 'ok');
 }
 
 export async function runAuto() {
@@ -122,6 +126,7 @@ export async function runAuto() {
     res = await runTranscribe();
     const words = applyCorrections(within(cleanWords(res.words), state.video.duration), vocab.get().corrections).map((w) => ({ ...w, word: String(w.word).replace(/[,;]+/g, '').trim() })).filter((w) => w.word);
     if (!words.length) {
+      if (res.failed) throw new Error(res.failed);
       throw new UserError('Nessuna parola riconosciuta nell\'audio (es. ritornello molto effettato o solo beat). Passa a "Manual", scrivi il testo e premi Start: le frasi verranno allineate all\'audio.');
     }
     setBusy({ label: 'Creo i blocchi…', progress: 1 });

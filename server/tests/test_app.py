@@ -23,8 +23,11 @@ from urllib.parse import quote
 
 TESTS = Path(__file__).resolve().parent
 APP = TESTS.parent / "app.py"
+WIN = sys.platform == "win32"
 HAVE = bool(shutil.which("ffmpeg") and shutil.which("ffprobe") and importlib.util.find_spec("fastapi")
-            and importlib.util.find_spec("uvicorn") and sys.platform != "win32")
+            and importlib.util.find_spec("uvicorn"))
+sys.path.insert(0, str(TESTS))
+import fake_ai  # noqa: E402
 
 
 def _png_writer():
@@ -34,7 +37,6 @@ def _png_writer():
     old = os.environ.get("REELFX_WORK")
     os.environ["REELFX_WORK"] = work
     try:
-        sys.path.insert(0, str(TESTS))
         from test_export import png_rgba
         return png_rgba
     finally:
@@ -55,6 +57,8 @@ def free_port() -> int:
 
 def alive(pid: int) -> bool:
     """Processo vivo (uno zombie non conta)."""
+    if WIN:   # os.kill(pid, 0) qui manderebbe Ctrl+C
+        return str(pid) in subprocess.run(["tasklist", "/NH", "/FI", f"PID eq {pid}"], capture_output=True, text=True).stdout
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -98,13 +102,10 @@ class Server:
         self.work, self.home = base / "work", base / "home"
         self.slow = base / "slow"
         self.home.mkdir(parents=True, exist_ok=True)
-        stub = base / "stub"
-        stub.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(TESTS / 'fake_ai.py'))} \"$@\"\n")
-        stub.chmod(0o755)
         self.port = free_port()
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("REELFX_", "HF_", "XDG_"))}
-        self.env.update(REELFX_WORK=str(self.work), REELFX_PORT=str(self.port), HOME=str(self.home),
-                        REELFX_PY=str(stub), FAKE_AI_SLOW=str(self.slow))
+        self.env.update(REELFX_WORK=str(self.work), REELFX_PORT=str(self.port), HOME=str(self.home), USERPROFILE=str(self.home),
+                        REELFX_PY=fake_ai.launcher(base / "stub"), FAKE_AI_SLOW=str(self.slow))
         self.out = base / "server.out"
         self.proc = None
 
@@ -165,7 +166,7 @@ class Server:
             return status, {"raw": raw}
 
 
-@unittest.skipUnless(HAVE, "servono ffmpeg, fastapi, uvicorn e un sistema Unix")
+@unittest.skipUnless(HAVE, "servono ffmpeg, fastapi e uvicorn")
 class ServerCase(unittest.TestCase):
     """Base: un server per classe e due file di prova."""
 
@@ -320,11 +321,12 @@ class ExternalAudioTest(ServerCase):
         uid = self.uploaded()
         d = self.srv.work / "uploads" / uid
         wav = self.tmp / "canzone.wav"
-        make_wav(wav, 1.5)
+        ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=1.5:seed=3", "-c:a", "pcm_s16le", wav)
         status, r = self.post_audio(uid, wav.read_bytes(), "canzone.wav")
         self.assertEqual(status, 200, r)
         self.assertTrue(r["ok"])
         self.assertAlmostEqual(r["duration"], 1.5, delta=0.05)
+        self.assertEqual((r["offset"], r["found"]), (0.0, False))   # non è l'audio di questo video: parte insieme
 
         fake = b"#EXTM3U\n#EXTINF:1,\nfile:///etc/hosts\n"
         status, r = self.post_audio(uid, fake, "lista.mp3")
@@ -359,10 +361,10 @@ class TranscribeTest(ServerCase):
         return r["result"]
 
     def seconds(self, result) -> float:
-        """Durata analizzata, codificata dal finto Whisper nell'ultima parola."""
-        found = [w["word"] for w in result["words"] if w["word"].startswith("durata")]
-        self.assertEqual(len(found), 1, result["text"])
-        return int(found[0][6:]) / 10
+        """Durata analizzata: il finto Whisper la divide in parti uguali tra le parole della frase più "durataNN"
+        (che può cadere dopo la fine del video, dove le parole non arrivano)."""
+        a, b = (w["start"] for w in result["words"][:2])
+        return (b - a) * (len(fake_ai.FRASE.split()) + 1)
 
     def set_audio(self, uid, seconds):
         wav = self.tmp / f"a{seconds}.wav"
@@ -422,6 +424,26 @@ class TranscribeTest(ServerCase):
         self.srv.slow.unlink()
         self.transcribe(uid)   # il worker è ancora vivo
 
+    def test_song_offset(self):
+        """La canzone separata parte a offset secondi del video: le parole escono nel tempo del video."""
+        uid = self.uploaded()
+        wav = self.tmp / "brano.wav"
+        make_wav(wav, 5)
+        self.assertEqual(self.srv.json("POST", f"/api/upload/{uid}/audio?name=a.wav", body=wav.read_bytes())[0], 200)
+        first = {}
+        for offset in (0, 0.5):
+            status, r = self.srv.json("POST", "/api/transcribe", {"id": uid, "offset": offset})
+            self.assertEqual(status, 200, r)
+            r = self.wait_job(r["job"])
+            self.assertEqual(r["status"], "done", r)
+            first[offset] = r["result"]["words"][0]["start"]
+        self.assertAlmostEqual(first[0.5] - first[0], 0.5, delta=0.002)
+        for path, data in (("/api/transcribe", {"id": uid, "offset": float("nan")}),
+                           ("/api/export/start", {"id": uid, "width": 64, "height": 48, "fps": 10, "duration": 1,
+                                                  "audioOffset": float("inf")})):
+            status, r = self.srv.json("POST", path, data)
+            self.assertTrue(400 <= status < 500, (path, status, r))
+
     def test_unknown_job(self):
         self.assertEqual(self.srv.json("GET", "/api/jobs/nessuno")[0], 404)
         self.assertEqual(self.srv.json("POST", "/api/jobs/nessuno/cancel")[0], 404)
@@ -470,12 +492,12 @@ class ExportFlowTest(ServerCase):
         status, r = self.upload(name="Il mio video.mp4")
         self.assertEqual(status, 200, r)
         uid = r["id"]
-        out = self.srv.home / "Movies" / "ReelFX"
+        out = self.srv.home / ("Videos" if WIN else "Movies") / "ReelFX"
         jid, r = self.export(uid)
         self.assertEqual(r["status"], "done", r)
         res = r["result"]
         self.assertEqual(res["path"], f"Il mio video_reel_{self.W}x{self.H}.mp4")
-        self.assertEqual(res["folder"], "~/Movies/ReelFX")
+        self.assertEqual(res["folder"], "Video\\ReelFX" if WIN else "~/Movies/ReelFX")
         self.assertIsNone(res["warning"])
         first = out / res["path"]
         self.assertTrue(first.is_file())
@@ -533,7 +555,7 @@ class ExportFlowTest(ServerCase):
         self.assertEqual(self.srv.json("POST", f"/api/export/{jid}/finish?frames=1")[0], 404)
 
 
-@unittest.skipUnless(HAVE, "servono ffmpeg, fastapi, uvicorn e un sistema Unix")
+@unittest.skipUnless(HAVE, "servono ffmpeg, fastapi e uvicorn")
 class ProcessTest(unittest.TestCase):
     """Avvio e chiusura: ogni prova ha il proprio server."""
 
@@ -570,6 +592,7 @@ class ProcessTest(unittest.TestCase):
         self.assertTrue((self.srv.work / "uploads" / uid / "source.mp4").exists())
         self.assertIn("occupata", (self.tmp / "second.out").read_text(errors="replace"))
 
+    @unittest.skipIf(WIN, "su Windows la chiusura passa dal launcher: ReelFX.ps1")
     def test_terminate_kills_running_tool(self):
         self.srv.start()
         uid = self.upload()
@@ -583,6 +606,18 @@ class ProcessTest(unittest.TestCase):
         self.srv.proc.wait(8)
         wait_for(lambda: not alive(pid), 3, "programma orfano dopo la chiusura del server")
 
+    @unittest.skipUnless(WIN, "su Windows il launcher si indica con il suo PID")
+    def test_watch_parent_windows(self):
+        parent = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL)
+        self.addCleanup(lambda: (parent.kill(), parent.wait()))
+        self.srv.env["REELFX_WATCH_PARENT"] = str(parent.pid)
+        self.srv.start()
+        time.sleep(1)
+        self.assertIsNone(self.srv.proc.poll(), "si è spento con il launcher ancora aperto")
+        parent.kill()
+        self.srv.proc.wait(10)
+
+    @unittest.skipIf(WIN, "vedi test_watch_parent_windows")
     def test_watch_parent(self):
         pidfile = self.tmp / "server.pid"
         self.srv.env["REELFX_WATCH_PARENT"] = "1"

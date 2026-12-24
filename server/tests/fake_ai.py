@@ -1,17 +1,39 @@
 """Finto interprete Python per Demucs e Whisper (test del server e test nel browser).
 
-Si usa come REELFX_PY tramite uno script: #!/bin/sh  exec <python> fake_ai.py "$@"
-Se esiste il file indicato da FAKE_AI_SLOW scrive il proprio PID in <file>.pid e resta fermo 60 s.
+Si usa come REELFX_PY tramite un programma creato da launcher() (o da: python fake_ai.py --launcher <file>).
+Se esiste il file indicato da FAKE_AI_SLOW scrive il proprio PID in <file>.pid e resta fermo 60 s; se esiste
+<file>.rotto Whisper fallisce.
 """
+import io
 import json
 import os
+import shlex
 import shutil
+import subprocess
 import sys
 import time
 import wave
+import zipfile
 from pathlib import Path
 
 FRASE = "sto contando i soldi non mi fermo più questa notte è nostra"
+
+
+def launcher(path) -> str:
+    """Crea in path il programma che esegue questo file e ne ritorna il percorso: uno script su Mac e Linux, un .exe su
+    Windows (quello degli script di pip: se viene chiuso chiude anche Python, come il python.exe di una .venv)."""
+    path = Path(path)
+    if sys.platform == "win32":
+        from pip._vendor.distlib.scripts import ScriptMaker
+        path, code = path.with_suffix(".exe"), io.BytesIO()
+        with zipfile.ZipFile(code, "w") as z:
+            z.writestr("__main__.py", f"import runpy\nrunpy.run_path({str(Path(__file__).resolve())!r}, run_name='__main__')\n")
+        path.write_bytes(ScriptMaker(None, None)._get_launcher("t") + f'#!"{sys.executable}"\n'.encode() + code.getvalue())
+        subprocess.run([path], capture_output=True)   # il primo avvio di un .exe nuovo è lento: l'antivirus lo controlla
+    else:
+        path.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).resolve()))} \"$@\"\n")
+        path.chmod(0o755)
+    return str(path)
 
 
 def _lento():
@@ -36,6 +58,8 @@ def demucs(args):
 def whisper(args):
     audio, out, lingua = args[0], args[1], args[2]
     opts = json.loads(Path(args[4]).read_text(encoding="utf-8")) if len(args) > 4 else {}
+    if os.path.exists(os.environ.get("FAKE_AI_SLOW", "") + ".rotto"):
+        sys.exit("TypeError: libreria incompatibile")
     _lento()
     with wave.open(audio, "rb") as w:
         durata = w.getnframes() / w.getframerate()
@@ -53,7 +77,9 @@ def whisper(args):
 
 def main():
     args = sys.argv[1:]
-    if args[:2] == ["-m", "demucs.separate"] and "-n" in args and "-o" in args:
+    if args[:1] == ["--launcher"]:
+        print(launcher(args[1]))
+    elif args[:2] == ["-m", "demucs.separate"] and "-n" in args and "-o" in args:
         demucs(args[2:])
     elif len(args) >= 5 and Path(args[0]).name == "whisper_worker.py":
         whisper(args[1:])

@@ -1,17 +1,19 @@
 // Test dell'app intera nel browser: server vero, Demucs e Whisper finti (server/tests/fake_ai.py), video generati con ffmpeg.
 //   PYTHON=<python con requirements-lock> node --test tools/e2e/ui.test.cjs
 // Servono Playwright e ffmpeg. Il Chromium di Playwright non legge H.264: i video di prova sono WebM.
+// Con playwright-core e il Chrome del computer (anche su Windows): CHANNEL=chrome NODE_PATH=<cartella node_modules>
 // Ogni test apre un profilo nuovo e pretende zero errori in console (comprese le violazioni della CSP).
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn, execFileSync } = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), net = require('node:net');
-const { chromium } = require('playwright');
+const { chromium } = (() => { try { return require('playwright'); } catch (_) { return require('playwright-core'); } })();
 
 const ROOT = path.resolve(__dirname, '../..');
-const PYTHON = process.env.PYTHON || path.join(ROOT, '.venv/bin/python');
+const WIN = process.platform === 'win32';
+const PYTHON = process.env.PYTHON || path.join(ROOT, WIN ? '.venv/Scripts/python.exe' : '.venv/bin/python');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'reelfx-ui-'));
-const WORK = path.join(TMP, 'work'), HOME = path.join(TMP, 'home'), SLOW = path.join(TMP, 'lento'), OUT = path.join(HOME, 'Movies/ReelFX');
+const WORK = path.join(TMP, 'work'), HOME = path.join(TMP, 'home'), SLOW = path.join(TMP, 'lento'), OUT = path.join(HOME, WIN ? 'Videos/ReelFX' : 'Movies/ReelFX');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const file = (n) => path.join(TMP, n);
 const ff = (...a) => execFileSync('ffmpeg', ['-y', '-v', 'error', ...a.map(String)], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -23,10 +25,10 @@ function clip(name, { d = 4, size = '320x568', src = 'testsrc2', extra = [] } = 
   return file(name);
 }
 
-let port, server, browser;
+let port, server, browser, ai;
 async function startServer() {
   server = spawn(PYTHON, [path.join(ROOT, 'server/app.py')], {
-    env: { ...process.env, REELFX_PORT: port, REELFX_WORK: WORK, REELFX_PY: file('ai.sh'), HOME, FAKE_AI_SLOW: SLOW },
+    env: { ...process.env, REELFX_PORT: port, REELFX_WORK: WORK, REELFX_PY: ai, HOME, USERPROFILE: HOME, FAKE_AI_SLOW: SLOW },
     stdio: ['ignore', fs.openSync(file('server.log'), 'a'), fs.openSync(file('server.log'), 'a')],
   });
   for (let i = 0; i < 150; i++) {
@@ -39,10 +41,10 @@ const stopServer = () => new Promise((r) => { if (!server || server.exitCode !==
 
 before(async () => {
   fs.mkdirSync(HOME);
-  fs.writeFileSync(file('ai.sh'), `#!/bin/sh\nexec "${PYTHON}" "${path.join(ROOT, 'server/tests/fake_ai.py')}" "$@"\n`, { mode: 0o755 });
+  ai = execFileSync(PYTHON, [path.join(ROOT, 'server/tests/fake_ai.py'), '--launcher', file('ai')], { encoding: 'utf8' }).trim();
   port = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
   await startServer();
-  browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  browser = await chromium.launch({ channel: process.env.CHANNEL, args: ['--autoplay-policy=no-user-gesture-required'] });
 });
 after(async () => { await browser?.close(); await stopServer(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
@@ -271,7 +273,7 @@ test('export: file salvato, modifiche bloccate durante, Annulla pulisce il serve
   assert.match(await p.msg(), /Export in corso/);
   assert.equal((await p.blocks())[0]?.id, id);
   await p.until('!s.exporting', 90000);
-  assert.match(await p.textContent('#expStatus'), /Export completato \(\d+ frame\)\. Salvato in ~\/Movies\/ReelFX come export_reel_320x568\.mp4/);
+  assert.match(await p.textContent('#expStatus'), /Export completato \(\d+ frame\)\. Salvato in (~\/Movies\/|Video\\)ReelFX come export_reel_320x568\.mp4/);
   const out = path.join(OUT, 'export_reel_320x568.mp4');
   const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,width,height,nb_frames', '-of', 'json', out]));
   assert.deepEqual(probe.streams.map((s) => s.codec_name).sort(), ['aac', 'h264']);
@@ -329,5 +331,86 @@ test('server riavviato: il video si ricarica da solo e l\'export riesce', async 
   await p.click('#btnExport');
   await p.until('!s.exporting', 60000);
   assert.match(await p.textContent('#expStatus'), /Export completato/);
+  p.clean();
+});
+
+/** Video di 6 s con 2 s di sigla e poi il brano; il brano da solo è in <name>.wav (rumori: si riconoscono tra loro). */
+function withIntro(name) {
+  const noise = (seed, d) => ['-f', 'lavfi', '-i', `anoisesrc=d=${d}:seed=${seed}:r=48000:a=0.5`];
+  ff(...noise(2, 4), file(`${name}.wav`));
+  ff('-f', 'lavfi', '-i', 'testsrc2=s=320x568:r=24:d=6', ...noise(1, 2), '-i', file(`${name}.wav`), '-filter_complex', '[1:a][2:a]concat=n=2:v=0:a=1[a]',
+    '-map', '0:v', '-map', '[a]', '-c:v', 'libvpx', '-b:v', '300k', '-deadline', 'realtime', '-cpu-used', 8, '-c:a', 'libopus', file(`${name}.webm`));
+  return [file(`${name}.webm`), file(`${name}.wav`)];
+}
+const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} invece di ${b}`);
+
+test('video con la sigla e canzone separata: audio, anteprima, sottotitoli ed export partono con la canzone', async (t) => {
+  const p = await open(t), [video, song] = withIntro('sigla');
+  const sent = [];
+  p.on('request', (r) => { if (/\/api\/(transcribe|export\/start)$/.test(r.url())) sent.push(r.postDataJSON()); });
+  await p.click('[data-aspect=custom]');
+  await p.load(video);
+  await p.setInputFiles('#audioFileInput', song);
+  await p.until("s.audioUpload === 'ok'");
+  near(await p.st((s) => s.audio.offset), 2, 0.02, 'inizio della canzone');
+  near(Number(await p.inputValue('#cfgAudioOffset')), 2, 0.02, 'casella');
+  await p.fill('#cfgTxt', 'sto contando i soldi, non mi fermo più, questa notte è nostra');
+  await p.click('#cfgStart');
+  await p.until('!s.busy && s.blocks.length === 3');
+  near((await p.blocks())[0].start, 2, 0.15, 'primo sottotitolo');
+  // anteprima: sulla sigla si sente il video, poi la canzone al punto giusto
+  const at = (sec) => p.evaluate(async (sec) => {
+    const v = document.querySelector('body > video'), a = document.querySelector('body > audio:not([id])');
+    v.pause(); v.currentTime = sec;
+    await new Promise((r) => setTimeout(r, 400));
+    return { muted: v.muted, song: a.currentTime };
+  }, sec);
+  assert.equal((await at(1)).muted, false);
+  const dopo = await at(3.5);
+  assert.equal(dopo.muted, true);
+  near(dopo.song, 1.5, 0.15, 'canzone in anteprima');
+  await p.click('#btnExport');
+  await p.until('s.exporting'); await p.until('!s.exporting', 90000);
+  near(sent.at(-1).audioOffset, 2, 0.02, 'canzone nell\'export');
+  assert.equal(sent.at(-1).videoAudio, true);
+  p.clean();
+});
+
+test('secondo della canzone scritto a mano: i sottotitoli lo seguono, resta salvato, vuoto torna automatico', async (t) => {
+  const p = await open(t), [video, song] = withIntro('mano');
+  const audio = async () => { await p.setInputFiles('#audioFileInput', song); await p.until("s.audioUpload === 'ok'"); };
+  const write = async (v) => { await p.fill('#cfgAudioOffset', v); await p.press('#cfgAudioOffset', 'Tab'); };
+  await p.load(video); await audio();
+  await p.fill('#cfgTxt', 'sto contando i soldi, non mi fermo più');
+  await p.click('#cfgStart'); await p.until('!s.busy && s.blocks.length === 2');
+  await p.click('[data-go=config]');
+  await write('3');
+  assert.match(await p.msg(), /Rigenera da capo/);
+  await p.click('#cfgOpenEditor'); await p.until('!s.busy && s.blocks[0]?.start > 2.7');
+  near((await p.blocks())[0].start, 3, 0.15, 'primo sottotitolo');
+  await p.click('[data-go=config]');
+  await p.click('#cfgAudioRemove'); await p.until('!s.audio');
+  await audio();
+  near(await p.st((s) => s.audio.offset), 3, 0.001, 'valore salvato');
+  await write('');
+  near(await p.st((s) => s.audio.offset), 2, 0.02, 'di nuovo automatico');
+  p.clean();
+});
+
+test('Whisper non funziona: il testo incollato va dove c\'è voce, con un avviso; Ai Analysis dà un errore', async (t) => {
+  const p = await open(t), [video, song] = withIntro('rotto');
+  fs.writeFileSync(SLOW + '.rotto', '');
+  t.after(() => fs.rmSync(SLOW + '.rotto', { force: true }));
+  await p.load(video);
+  await p.setInputFiles('#audioFileInput', song); await p.until("s.audioUpload === 'ok'");
+  await p.fill('#cfgTxt', 'sto contando i soldi, non mi fermo più');
+  await p.click('#cfgStart'); await p.until('!s.busy && s.blocks.length === 2');
+  assert.match(await p.msg(), /non si sono potute riconoscere/);
+  assert.equal(await p.st((s) => s.msg.kind), 'warn');
+  assert.ok((await p.blocks())[0].start >= 1.9, 'mai sulla sigla');
+  await p.click('[data-go=config]'); await p.click('#cfgMode [data-mode=auto]');
+  await p.click('#cfgOpenEditor');
+  await p.until("!s.busy && /non riuscita/.test(s.msg?.text)");
+  assert.equal((await p.blocks()).length, 2, 'i sottotitoli di prima restano');
   p.clean();
 });

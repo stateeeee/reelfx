@@ -3,6 +3,7 @@
 Esecuzione: cd server && python3 -m unittest tests.test_pipeline -v
 """
 import atexit
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -32,8 +33,10 @@ if "common" not in sys.modules:   # le cartelle di lavoro dell'app non si toccan
 
 import common  # noqa: E402
 import pipeline  # noqa: E402
+import whisper_worker  # noqa: E402
 
 HAVE_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
+HAVE_NUMPY = importlib.util.find_spec("numpy") is not None
 
 
 def ffmpeg(*args):
@@ -97,12 +100,152 @@ class ExtractWavTest(Base):
         s, rate = self.read(dst)
         self.assertAlmostEqual(len(s) / rate, 1.0, delta=0.02)
 
+    def tone(self, silence: float) -> Path:
+        """Traccia: silence secondi di silenzio, poi 1 s di tono."""
+        out = self.tmp / "tono.wav"
+        ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-af", f"adelay={silence * 1000:.0f}:all=1", out)
+        return out
+
+    def test_skip_the_start(self):
+        dst = self.tmp / "audio.wav"
+        pipeline.extract_wav(self.tone(0.5), dst, 0, 0.5)
+        s, rate = self.read(dst)
+        self.assertAlmostEqual(len(s) / rate, 1.0, delta=0.02)
+        self.assertGreater(max(map(abs, s[:int(0.1 * rate)])), 1000)
+
     def test_video_without_audio(self):
         src = self.tmp / "muto.mp4"
         ffmpeg("-f", "lavfi", "-i", "color=c=gray:s=64x48:r=25:d=0.5", "-c:v", "libx264", src)
         with self.assertRaisesRegex(RuntimeError, "traccia audio"):
             pipeline.extract_wav(src, self.tmp / "audio.wav")
         self.assertEqual(list(self.tmp.glob("*.wav")), [])
+
+
+def noise(seconds, seed, rate=pipeline.OFFSET_RATE):
+    """Rumore non periodico con volume variabile (ogni 0,1 s): come un brano, coincide con sé stesso in un solo punto."""
+    import numpy as np
+    g = np.random.default_rng(seed)
+    n, step = int(seconds * rate), rate // 10
+    env = np.repeat(g.uniform(0.02, 0.3, n // step + 1), step)[:n]
+    return np.clip(g.standard_normal(n) * env, -1, 1).astype(np.float32)
+
+
+def write_wav(path, samples, rate=pipeline.OFFSET_RATE):
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes((samples * 32767).astype("<i2").tobytes())
+
+
+@unittest.skipUnless(HAVE_NUMPY, "numpy non installato")
+class FindOffsetTest(Base):
+    R = pipeline.OFFSET_RATE
+
+    def check(self, video, song, expected):
+        sec, score = pipeline.find_offset(video, song)
+        self.assertAlmostEqual(sec, expected, delta=0.005)
+        self.assertGreaterEqual(score, pipeline.OFFSET_MIN_SCORE)
+
+    def test_song_starts_after_intro(self):
+        import numpy as np
+        song = noise(20, 1)
+        self.check(np.concatenate([noise(5.8, 2), song]), song, 5.8)
+
+    def test_video_starts_mid_song(self):
+        song = noise(20, 1)
+        self.check(song[3 * self.R:13 * self.R], song, -3.0)
+
+    def test_short_clip_near_the_end_of_a_long_song(self):
+        song = noise(180, 1)
+        self.check(song[150 * self.R:], song, -150.0)
+
+    def test_song_near_the_end_of_a_long_video(self):
+        import numpy as np
+        song = noise(30, 1)
+        self.check(np.concatenate([noise(150, 2), song]), song, 150.0)
+
+    def test_different_song(self):
+        self.assertLess(pipeline.find_offset(noise(10, 1), noise(20, 2))[1], pipeline.OFFSET_MIN_SCORE)
+
+    def test_too_short(self):
+        self.assertEqual(pipeline.find_offset(noise(0.5, 1), noise(5, 1)), (0.0, 0.0))
+
+
+@unittest.skipUnless(HAVE_FFMPEG and HAVE_NUMPY, "servono ffmpeg e numpy")
+class SongOffsetTest(Base):
+    def upload(self, sound=None) -> Path:
+        """Cartella di un upload: canzone separata (rumore, 8 s) e video con l'audio sound (None = video muto)."""
+        p = mock.patch.object(pipeline, "UPLOADS", self.tmp)
+        p.start()
+        self.addCleanup(p.stop)
+        d = self.tmp / "u1"
+        d.mkdir()
+        write_wav(d / "extaudio.wav", noise(8, 1))
+        video = ["-f", "lavfi", "-i", "color=c=gray:s=64x48:r=25:d=10"]
+        codec = ["-c:v", "libx264", "-preset", "ultrafast"]
+        if sound is not None:
+            mix = self.tmp / "mix.wav"
+            write_wav(mix, sound)
+            video += ["-i", mix]
+            codec += ["-c:a", "aac"]
+        ffmpeg(*video, *codec, d / "source.mp4")
+        return d
+
+    def check(self, expected):
+        offset, found = pipeline.song_offset("u1")
+        self.assertAlmostEqual(offset, expected, delta=0.01)
+        self.assertTrue(found)
+
+    def test_after_the_intro(self):
+        import numpy as np
+        self.upload(np.concatenate([noise(2, 2), noise(8, 1)]))
+        self.check(2.0)
+
+    def test_song_already_started(self):
+        self.upload(noise(8, 1)[3 * pipeline.OFFSET_RATE:])
+        self.check(-3.0)
+
+    def test_together(self):
+        self.upload(noise(8, 1))
+        self.check(0.0)
+
+    def test_other_song(self):
+        self.upload(noise(10, 7))
+        self.assertEqual(pipeline.song_offset("u1"), (0.0, False))
+
+    def test_mute_video(self):
+        self.upload()
+        self.assertEqual(pipeline.song_offset("u1"), (0.0, False))
+
+    def test_no_external_track(self):
+        (self.upload(noise(8, 1)) / "extaudio.wav").unlink()
+        self.assertEqual(pipeline.song_offset("u1"), (0.0, False))
+
+
+class OffsetFilterTest(unittest.TestCase):
+    def test_strings(self):
+        self.assertEqual(pipeline.offset_filter(0), "")
+        self.assertEqual(pipeline.offset_filter(5.8), "adelay=5800.0:all=1")
+        self.assertEqual(pipeline.offset_filter(-3.25), "atrim=start=3.2500,asetpts=PTS-STARTPTS")
+
+
+@unittest.skipUnless(HAVE_FFMPEG and HAVE_NUMPY, "servono ffmpeg e numpy")
+class LoadAudioTest(Base):
+    def test_samples_without_pyav(self):
+        src = self.tmp / "tono.wav"
+        ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=1.5:sample_rate=44100", "-ac", "2", src)
+        with mock.patch.dict(sys.modules, {"av": None}):   # importare av solleverebbe ImportError
+            s = whisper_worker.load_audio(str(src))
+        self.assertEqual((s.dtype.name, s.ndim), ("float32", 1))
+        self.assertAlmostEqual(len(s) / 16000, 1.5, delta=0.01)
+        self.assertTrue(0.05 < abs(s).max() <= 1.0)
+
+    def test_unreadable(self):
+        bad = self.tmp / "rotto.wav"
+        bad.write_bytes(b"non audio")
+        with self.assertRaisesRegex(RuntimeError, "audio non leggibile"):
+            whisper_worker.load_audio(str(bad))
 
 
 @unittest.skipIf(sys.platform == "win32", "usa uno script al posto di Demucs")
@@ -268,6 +411,93 @@ class VoiceActivityTest(Base):
 
     def test_transcribe_without_demucs_has_no_voice(self):
         self.assertEqual(self.transcribe_without_words(False)["voice"], [])
+
+
+
+@unittest.skipUnless(HAVE_FFMPEG, "ffmpeg non installato")
+class SongInVideoTest(Base):
+    """transcribe() di una canzone separata, con Demucs e Whisper finti: la voce è tra 1 e 2 s della canzone (che dura 6 s)
+    e le parole sono "uno" a 1 s, "due" a 1,5 s e "tre" a 4 s; il video dura 5 s."""
+
+    def setUp(self):
+        super().setUp()
+        self.analyses = 0
+        self.broken = False
+        up, cache = self.tmp / "uploads", self.tmp / "cache"
+        (up / "abc").mkdir(parents=True)
+        cache.mkdir()
+        (up / "abc" / "source.mp4").write_bytes(b"video")
+        ffmpeg("-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*440*t)*between(t,1,2)':s=44100:d=6", up / "abc" / "extaudio.wav")
+
+        def separate(wav, outdir, *a):
+            voc = outdir / "htdemucs" / "vocals.wav"
+            voc.parent.mkdir(parents=True)
+            shutil.copyfile(wav, voc)
+            return voc, "cpu", ""
+
+        def whisper(audio, *a, **k):
+            self.analyses += 1
+            if self.broken:
+                raise RuntimeError("Trascrizione (Whisper) non riuscita: rotto")
+            skipped = 6.0 - pipeline._audio_seconds(audio) + 2 * pipeline.PAD
+            return {"words": [{"word": w, "start": t - skipped, "end": t - skipped + 0.4, "prob": 0.9}
+                              for w, t in (("uno", 1.0), ("due", 1.5), ("tre", 4.0)) if t >= skipped]}
+        p = mock.patch.multiple(pipeline, UPLOADS=up, CACHE=cache, separate_vocals=separate, whisper=whisper,
+                                probe=lambda p: {"duration": 5.0})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def run_at(self, offset):
+        return pipeline.transcribe("abc", "it", lambda s, p: None, offset=offset)
+
+    def starts(self, r):
+        return {w["word"]: round(w["start"], 1) for w in r["words"]}
+
+    def test_after_an_intro(self):
+        r = self.run_at(2.0)
+        self.assertEqual(self.starts(r), {"uno": 3.0, "due": 3.5})   # "tre" cadrebbe a 6 s: il video è finito
+        self.assertEqual(r["text"], "uno due")
+        self.assertAlmostEqual(r["voice"][0][0], 3.0, delta=0.1)
+        self.assertLessEqual(r["voice"][-1][1], 5.0)
+
+    def test_moving_the_song_reuses_the_analysis(self):
+        self.run_at(2.0)
+        done = self.analyses
+        self.assertEqual(self.starts(self.run_at(0.5)), {"uno": 1.5, "due": 2.0, "tre": 4.5})
+        self.assertEqual(self.starts(self.run_at(0.0)), {"uno": 1.0, "due": 1.5, "tre": 4.0})
+        self.assertEqual(self.analyses, done)
+
+    def test_song_already_started(self):
+        r = self.run_at(-1.2)   # il video parte a 1,2 s della canzone: "uno" è già passato
+        self.assertEqual(self.starts(r), {"due": 0.3, "tre": 2.8})
+        self.assertAlmostEqual(r["voice"][0][1], 0.8, delta=0.1)
+
+    def test_whisper_broken_but_voice_found(self):
+        self.broken = True
+        r = self.run_at(2.0)
+        self.assertEqual(r["words"], [])
+        self.assertAlmostEqual(r["voice"][0][0], 3.0, delta=0.1)
+        self.assertIn("rotto", r["failed"])
+        self.broken = False   # niente cache: il tentativo dopo riparte
+        self.assertEqual(self.starts(self.run_at(2.0)), {"uno": 3.0, "due": 3.5})
+
+    def test_whisper_broken_and_no_voice(self):
+        self.broken = True
+        with mock.patch.object(pipeline, "voice_activity", return_value=[]), self.assertRaisesRegex(RuntimeError, "rotto"):
+            self.run_at(0.0)
+
+
+
+class StuckToolTest(Base):
+    def test_finished_but_never_closing(self):
+        """Un programma che ha scritto il risultato e non si chiude non blocca l'analisi."""
+        out = self.tmp / "out.json"
+        code = f"import pathlib, time; pathlib.Path({str(out)!r}).write_text('1'); time.sleep(60)"
+        t0 = time.monotonic()
+        with mock.patch.object(pipeline, "EXIT_GRACE", 0.3):
+            pipeline._run([sys.executable, "-c", code], timeout=50, result=out)
+        self.assertLess(time.monotonic() - t0, 15)
+        self.assertTrue(out.exists())
 
 
 if __name__ == "__main__":

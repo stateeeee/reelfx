@@ -125,7 +125,7 @@
         <li>Nella Home premi <b>Crea Reel</b>: si apre la pagina di <b>Configurazione</b> (scorre verso il basso).</li>
         <li><b>Seleziona Canvas</b>: scegli il formato (9:16 per reel/TikTok, 16:9, 4:5… oppure <i>Personalizzato</i> = dimensioni reali del video).</li>
         <li><b>Carica Video</b>: clicca il riquadro o trascina il file (MP4, MOV, WEBM, MKV fino a 4 GB). Il badge diventa <span class="pill">Pronto</span> quando il video è arrivato al motore AI. Se il browser non riesce a mostrare il video (per esempio ProRes), l'app lo rifiuta e ti spiega perché: esportalo prima come .mp4 H.264. I video HDR del telefono (HLG/PQ) nell'export vengono convertiti in colori normali, come nell'anteprima.</li>
-        <li><b>Carica Audio</b> (facoltativo): la traccia del brano (WAV, MP3, M4A…). Sostituisce l'audio del video sia per l'analisi AI sia nell'export. Utile quando la clip è girata in playback con audio sporco.</li>
+        <li><b>Carica Audio</b> (facoltativo): la traccia del brano (WAV, MP3, M4A…). Sostituisce l'audio del video sia per l'analisi AI sia nell'export. Utile quando la clip è girata in playback con audio sporco. La canzone viene messa a tempo da sola con il video, anche se prima c'è una sigla o la clip parte a canzone già iniziata: sulla sigla resta l'audio del video. Il secondo si vede e si può cambiare in <b>La canzone parte al secondo</b> (vuoto = automatico): serve se il video è muto.</li>
         <li><b>Sottotitoli</b>, due modalità:
           <ul>
             <li><b>Manual</b>: scrivi o incolla il testo; ogni <b>virgola</b> separa una frase che appare in sequenza. Puoi anche usare <b>Importa script</b> (.txt, .md, .pdf, .docx). Le frasi vengono sincronizzate con la voce se il motore AI è attivo. Puoi incollare il <b>testo della canzone intera</b>, una frase per riga: l'app usa solo le frasi cantate nel video e ti dice quante ne ha saltate. Il testo che scrivi prima di caricare il video resta. Se premi <b>Elimina</b> o <b>Importa script</b> per sbaglio, clicca nella casella di testo e premi <kbd>⌘</kbd> <kbd>Z</kbd> (<kbd>Ctrl</kbd> <kbd>Z</kbd> su Windows).</li>
@@ -210,6 +210,7 @@
         <tr><td>"modello Whisper non scaricato e nessuna connessione"</td><td>Collegati a internet una volta e riprova (scarica ~1.6 GB), oppure riesegui l'installazione.</td></tr>
         <tr><td>"Il video non ha una traccia audio"</td><td>Carica la canzone in <b>Carica Audio</b> e riprova.</td></tr>
         <tr><td>"Nessuna parola riconosciuta"</td><td>Solo beat o voce troppo effettata: usa <b>Manual</b> con il testo, oppure carica la traccia audio pulita del brano.</td></tr>
+        <tr><td>"I sottotitoli NON sono a tempo"</td><td>L'analisi dell'audio non è riuscita o il motore AI non risponde: le frasi sono solo distribuite su tutta la durata. Leggi il motivo nel messaggio (se serve chiudi e riapri l'app) e premi di nuovo <b>Start</b>.</td></tr>
         <tr><td>Analisi lentissima</td><td>Chiudi After Effects e le app pesanti (8 GB di RAM). Per brani lunghi taglia prima la clip a 15/30 s.</td></tr>
         <tr><td>Export lento o bloccato</td><td>Con ReelFX.app non succede; con il browser normale tieni la finestra visibile fino alla fine.</td></tr>
         <tr><td>"Spazio su disco insufficiente"</td><td>Libera qualche GB e riprova.</td></tr>
@@ -292,7 +293,7 @@
     ['Carica video', 'Clicca "Carica Video" e scegli la clip (o trascinala).', 'Compare l\'anteprima e lo stato diventa "Pronto".'],
     ['Ai Analysis', 'Sottotitoli › Ai Analysis › lingua Italiano › Start.', 'Barra: Carico il video › Separo la voce › Trascrivo; poi si apre l\'editor con i sottotitoli sincronizzati.'],
     ['Cache', 'Back › Ai Analysis › Start di nuovo sullo stesso video.', 'Il risultato arriva quasi subito (cache).'],
-    ['Traccia audio', 'In Configurazione carica la traccia audio del brano, poi Ai Analysis › Start.', 'La trascrizione usa la traccia caricata (riascolta: l\'audio in anteprima è quello del brano).'],
+    ['Traccia audio', 'In Configurazione carica la traccia audio del brano, poi Ai Analysis › Start.', 'La trascrizione usa la traccia caricata (riascolta: l\'audio in anteprima è quello del brano, a tempo con il labiale anche se il video ha una sigla; sulla sigla si sente il video).'],
     ['Manual', 'Passa a Manual, scrivi 4-5 frasi separate da virgole, premi Start Editing Reel.', 'Le frasi appaiono in ordine e allineate alla voce (o distribuite dove c\'è voce, con avviso).'],
     ['Importa script', 'Manual › Importa script › scegli un .txt, .pdf o .docx.', 'Il testo appare nella casella, una frase per riga.'],
     ['Template', 'Nell\'editor clicca un sottotitolo, poi un template nella griglia.', 'Il sottotitolo cambia subito animazione.'],

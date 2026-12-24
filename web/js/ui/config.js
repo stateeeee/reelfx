@@ -6,7 +6,7 @@ import * as A from './actions.js';
 import { runStart, runAuto, UserError } from './generate.js';
 import { openPicker, unloadVideo } from './stage.js';
 import { ASPECTS, aspectSize, ratioSvg } from './aspects.js';
-import { setAudioFile, removeAudio, drawWave } from './audio.js';
+import { setAudioFile, removeAudio, setAudioOffset, drawWave } from './audio.js';
 import { extractScriptText } from './import-script.js';
 import * as vocab from './vocab.js';
 import { REOPEN, REINSTALL } from './platform.js';
@@ -36,6 +36,7 @@ export function initConfig(context) {
   $('#cfgAudioDrop').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickAudio(); } });
   $('#cfgAudioChange').addEventListener('click', pickAudio);
   $('#cfgAudioRemove').addEventListener('click', () => { stopPreview(); removeAudio(); });
+  $('#cfgAudioOffset').addEventListener('change', (e) => { setAudioOffset(e.target.value); e.target.value = shownOffset(); });
   const el = $('#cfgAudioEl'), play = $('#cfgAudioPlay');
   play.addEventListener('click', () => { if (el.paused) el.play().catch(() => {}); else el.pause(); });
   for (const ev of ['play', 'pause', 'ended']) el.addEventListener(ev, () => play.classList.toggle('playing', !el.paused));
@@ -57,7 +58,7 @@ export function initConfig(context) {
   $('#cfgStart').addEventListener('click', () => (state.blocks.length ? ctx.go('editor') : generate(mode)));
   $('#cfgOpenEditor').addEventListener('click', () => (state.blocks.length ? generate(mode) : ctx.go('editor')));
   on((k) => {
-    if (['blocks', 'selection', 'settings', 'video', 'server', 'busy', 'msg', 'text', 'aspect', 'audio'].includes(k)) refresh();
+    if (['blocks', 'selection', 'settings', 'video', 'server', 'busy', 'msg', 'text', 'aspect', 'audio', 'offset'].includes(k)) refresh();
   });
   refresh();
 }
@@ -126,6 +127,7 @@ function renderChips() {
   }
 }
 
+const shownOffset = () => (state.audio ? String(Math.round(state.audio.offset * 100) / 100) : '');
 function badge(el, text, kind) { el.textContent = text; el.className = 'glass-badge' + (kind ? ' ' + kind : ''); }
 const UP = { uploading: ['Upload…', 'warn'], ok: ['Pronto', 'ok'], error: ['Upload fallito', 'err'], noserver: ['Solo anteprima', 'warn'], none: ['', ''] };
 
@@ -164,6 +166,14 @@ function refresh() {
     const st = v ? (state.audioUpload === 'none' && state.uploadState !== 'ok' ? UP[state.uploadState] || UP.none : UP[state.audioUpload] || UP.none) : ['Pronto', 'ok'];
     badge($('#cfgAudioState'), st[0], st[1]);
     badge($('#cfgAudioBadge'), 'Caricato', 'ok');
+    const off = $('#cfgAudioOffset');
+    $('#cfgAudioSync').hidden = !v;
+    if (document.activeElement !== off) off.value = shownOffset();
+    off.disabled = L;
+    $('#cfgAudioSyncNote').textContent = state.audioUpload === 'uploading' ? 'Cerco la canzone nel video…'
+      : au.manual ? 'Scritto da te. Svuota la casella per tornare a quello automatico.'
+        : au.found ? 'Trovato da solo, confrontando la canzone con l\'audio del video.'
+          : 'Canzone non trovata nell\'audio del video: se c\'è una sigla, scrivi tu il secondo giusto.';
   } else {
     if (waveUrl) { waveUrl = null; const el = $('#cfgAudioEl'); el.pause(); el.removeAttribute('src'); el.load(); }
     badge($('#cfgAudioBadge'), v ? 'Audio del video' : 'In attesa');

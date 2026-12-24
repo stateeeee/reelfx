@@ -4,7 +4,9 @@ Demucs e Whisper girano in sottoprocessi separati per liberare la RAM (8 GB).
 Robustezza ("Ai Analysis" deve funzionare sempre):
 - i file derivati (wav, voce separata, json) stanno in una cartella per ogni file audio (audio_dir): cambiando la
   traccia non si riusano mai quelli della precedente; si scrivono su file temporanei e poi si rinominano;
-- la canzone intera caricata come traccia separata si analizza solo per la durata del video;
+- la canzone caricata come traccia separata va messa a tempo con il video, che può avere una sigla o partire a canzone
+  iniziata: song_offset la cerca nell'audio del video. Si analizza la canzone da sola (mai la sigla), per la durata del
+  video, e alla fine i tempi si riportano su quelli del video;
 - Demucs gira direttamente su CPU (htdemucs su MPS con torch 2.5.1 fallisce sempre); se fallisce o va in
   timeout si trascrive l'audio originale;
 - Whisper usa il modello in cache senza rete (HF_HUB_OFFLINE) e, se serve, riprova con la rete;
@@ -40,7 +42,8 @@ PCT = re.compile(r"(\d{1,3})%\|")
 ProgressCb = Callable[[str, float], None]
 MIN_WORDS = 3   # sotto questa soglia la trascrizione della sola voce si considera fallita
 PAD = 0.5       # secondi di silenzio aggiunti ai bordi: le clip tagliate a metà parola confondono Whisper
-PIPELINE_VERSION = 4   # cambia la chiave della cache quando cambia la logica
+EXIT_GRACE = 10  # secondi concessi a un programma per chiudersi dopo aver scritto il risultato
+PIPELINE_VERSION = 5   # cambia la chiave della cache quando cambia la logica
 QUALITY = {   # "fast" = default; "precise" = modelli più grandi (più lenti, ~3 GB in più da scaricare)
     "fast": {"whisper": WHISPER_REPO, "demucs": "htdemucs", "demucs_x": 12},
     "precise": {"whisper": WHISPER_REPO_PRECISE, "demucs": "htdemucs_ft", "demucs_x": 48},
@@ -61,16 +64,85 @@ def ext_audio_path(upload_id: str) -> Optional[Path]:
     return None
 
 
-def audio_dir(audio: Path) -> Path:
-    """Cartella dei dati derivati da questo file audio (nome, dimensione e data: se la traccia cambia, cambia)."""
+def audio_dir(audio: Path, skip: float = 0) -> Path:
+    """Cartella dei dati derivati da questo file audio, letto da skip secondi in poi (nome, dimensione e data: se la
+    traccia cambia, cambia)."""
     st = audio.stat()
-    return audio.parent / ("a_" + hashlib.sha1(f"{audio.name}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:10])
+    key = f"{audio.name}|{st.st_size}|{st.st_mtime_ns}" + (f"|{skip:.4f}" if skip else "")
+    return audio.parent / ("a_" + hashlib.sha1(key.encode()).hexdigest()[:10])
+
+
+OFFSET_RATE = 8000      # Hz: basta per riconoscere il brano, con errori sotto il millisecondo
+OFFSET_MAX_S = 900      # secondi confrontati al massimo per file (memoria)
+OFFSET_MIN_SCORE = 20   # misurato su videoclip veri: stesso brano 44-1250 (anche dal microfono della camera), altro brano < 10
+
+
+def _samples(src: Path):
+    """Audio mono a OFFSET_RATE, allineato al tempo 0 del file (vuoto se non ha audio). Come ffprobe non passa da spawn:
+    non è un lavoro da annullare e un Annulla precedente (CANCEL acceso) lo bloccherebbe."""
+    import numpy as np
+    try:
+        probe_audio(src)
+    except NoAudio:
+        return np.zeros(0, np.float32)
+    r = subprocess.run([FFMPEG, "-v", "error", "-protocol_whitelist", "file,pipe", "-t", str(OFFSET_MAX_S), "-i", str(src), "-vn",
+                        "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", str(OFFSET_RATE), "-f", "s16le", "-"],
+                       capture_output=True, stdin=subprocess.DEVNULL, timeout=300)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.decode("utf-8", "replace").strip()[-300:] or f"rc={r.returncode}")
+    return np.frombuffer(r.stdout[:len(r.stdout) // 2 * 2], dtype="<i2").astype(np.float32) / 32768.0
+
+
+def find_offset(video, song, rate: int = OFFSET_RATE) -> tuple[float, float]:
+    """(secondi, punteggio): dove inizia song nel tempo di video (negativo = il video parte a canzone già iniziata).
+    Correlazione incrociata con spettro sbiancato (GCC-PHAT): conta la coincidenza nel tempo, non il volume."""
+    import numpy as np
+    if min(len(video), len(song)) < rate:
+        return 0.0, 0.0
+    n = 1 << (len(video) + len(song) - 1).bit_length()
+    x = np.fft.rfft(video, n) * np.conj(np.fft.rfft(song, n))
+    x /= np.abs(x) + 1e-9
+    f = np.fft.rfftfreq(n, 1 / rate)
+    x[(f < 100) | (f > 3500)] = 0
+    c = np.abs(np.fft.irfft(x, n))
+    lag = np.arange(n)
+    lag[len(video):] -= n   # da qui in poi sono ritardi negativi (uno spezzone può stare in fondo a una canzone lunga)
+    overlap = np.minimum(len(video), lag + len(song)) - np.maximum(0, lag)
+    c[overlap < min(3 * rate, min(len(video), len(song)) // 2)] = 0   # sovrapposizioni minuscole: coincidenze casuali
+    k = int(np.argmax(c))
+    rms = float(np.sqrt(np.mean(c ** 2)))
+    return (float(lag[k]) / rate, float(c[k]) / rms) if rms > 0 else (0.0, 0.0)
+
+
+def song_offset(upload_id: str) -> tuple[float, bool]:
+    """(secondi del video a cui parte la traccia separata, trovata?). Negativo = il video parte a canzone già iniziata.
+    (0, False) se il video è muto o il suo audio non contiene quel brano: il secondo giusto può scriverlo l'utente."""
+    src, ext = source_path(upload_id), ext_audio_path(upload_id)
+    if src is None or ext is None:
+        return 0.0, False
+    try:
+        sec, score = find_offset(_samples(src), _samples(ext))
+    except Exception as e:  # noqa: senza confronto la traccia parte con il video
+        log(f"Allineamento della traccia audio non riuscito: {e}")
+        return 0.0, False
+    found = score >= OFFSET_MIN_SCORE
+    offset = round(sec, 4) if found and abs(sec) >= 0.02 else 0.0
+    log(f"Traccia audio separata: {f'parte a {offset:.3f} s del video' if found else 'non trovata nel video'} (punteggio {score:.0f})")
+    return offset, found
+
+
+def offset_filter(offset: float) -> str:
+    """Filtro ffmpeg che sposta la traccia di offset secondi ("" se non serve)."""
+    if offset > 0:
+        return f"adelay={offset * 1000:.1f}:all=1"
+    return f"atrim=start={-offset:.4f},asetpts=PTS-STARTPTS" if offset < 0 else ""
 
 
 def _run(cmd, env=None, on_pct: Optional[Callable[[float], None]] = None,
-         timeout: Optional[float] = None) -> tuple[int, str]:
+         timeout: Optional[float] = None, result: Optional[Path] = None) -> tuple[int, str]:
     """Esegue cmd, legge stderr (barre tqdm separate da \\r) e riporta la percentuale.
-    Con timeout il processo viene terminato ('timeout dopo N s' in coda al log)."""
+    Con timeout il processo viene terminato ('timeout dopo N s' in coda al log). result = file che il programma scrive
+    per ultimo, già completo: se dopo EXIT_GRACE secondi non si è ancora chiuso lo si chiude (il lavoro è fatto)."""
     proc = spawn(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
     killed = threading.Event()
 
@@ -81,6 +153,19 @@ def _run(cmd, env=None, on_pct: Optional[Callable[[float], None]] = None,
     if timer:
         timer.daemon = True
         timer.start()
+
+    def _close_when_done():
+        while proc.poll() is None:
+            if result.exists():
+                try:
+                    proc.wait(EXIT_GRACE)
+                except subprocess.TimeoutExpired:
+                    log(f"{Path(str(cmd[1])).name} ha finito ma non si chiude: chiuso")
+                    proc.kill()
+                return
+            time.sleep(0.2)
+    if result:
+        threading.Thread(target=_close_when_done, daemon=True).start()
     tail = ""
     buf = b""
     assert proc.stderr is not None
@@ -115,9 +200,9 @@ def _last_line(tail: str) -> str:
     return lines[-1].strip() if lines else ""
 
 
-def extract_wav(src: Path, dst: Path, seconds: float = 0) -> None:
-    """Audio di src in WAV, allineato al tempo 0 del video (se la traccia parte dopo, prima c'è silenzio: altrimenti i
-    sottotitoli sarebbero in anticipo). seconds > 0 = solo l'inizio."""
+def extract_wav(src: Path, dst: Path, seconds: float = 0, skip: float = 0) -> None:
+    """Audio di src in WAV, allineato al tempo 0 del file (se la traccia parte dopo, prima c'è silenzio: altrimenti i
+    sottotitoli sarebbero in anticipo). skip = secondi da saltare all'inizio; seconds > 0 = quanti prenderne."""
     try:
         probe_audio(src)
     except NoAudio:
@@ -126,7 +211,8 @@ def extract_wav(src: Path, dst: Path, seconds: float = 0) -> None:
         pass   # ffprobe in difficoltà: decide ffmpeg qui sotto
     tmp = dst.with_name(dst.stem + ".part.wav")
     rc, err = run_tool([FFMPEG, "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(src), "-vn",
-                        "-af", "aresample=async=1:first_pts=0", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le",
+                        "-af", ",".join(filter(None, ("aresample=async=1:first_pts=0", offset_filter(-skip)))),
+                        "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le",
                         *(["-t", f"{seconds:.3f}"] if seconds > 0 else []), str(tmp)], timeout=600)
     if rc != 0 or not tmp.exists() or tmp.stat().st_size < 1000:
         tmp.unlink(missing_ok=True)
@@ -215,8 +301,8 @@ def whisper(audio: Path, language: str, out_json: Path, on_pct: Callable[[float]
         if offline:
             env["HF_HUB_OFFLINE"] = "1"
         # il primo uso scarica ~1.6 GB (~3 GB in modalità Precisa): timeout ampio quando serve la rete
-        rc, tail = _run(cmd, env=env, on_pct=mono, timeout=max(900, secs * 8) if offline else max(3600, secs * 8))
-        if rc == 0 and out_json.exists():
+        rc, tail = _run(cmd, env=env, on_pct=mono, timeout=max(900, secs * 8) if offline else max(3600, secs * 8), result=out_json)
+        if out_json.exists():   # il file compare solo completo: conta più di come si è chiuso il programma
             return json.loads(out_json.read_text(encoding="utf-8"))
         log(f"Whisper fallito ({audio}, offline={offline}): rc={rc}\n{tail[-1500:]}")
         errors.append(_last_line(tail) or f"rc={rc}")
@@ -278,7 +364,7 @@ def voice_activity(voc: Path, duration: float) -> list:
                    "-af", "silencedetect=noise=-35dB:d=0.5", "-f", "null", "-"],
                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         try:
-            err = p.communicate(timeout=600)[1].decode("utf-8", "replace")
+            err = p.communicate(timeout=60)[1].decode("utf-8", "replace")
         finally:
             finish(p)
         if p.returncode != 0:
@@ -289,17 +375,32 @@ def voice_activity(voc: Path, duration: float) -> list:
         return []
 
 
+def _in_video(res: dict, start: float, end: float) -> dict:
+    """Dai tempi della canzone a quelli del video: la canzone parte a start secondi e quello che cade dopo la fine del
+    video (end) non si sente."""
+    words = [{**w, "start": round(w["start"] + start, 3), "end": round(min(w["end"] + start, end), 3)}
+             for w in res["words"] if w["start"] + start < end]
+    voice = [[round(a + start, 3), round(min(b + start, end), 3)] for a, b in res["voice"] if a + start < end]
+    return {**res, "words": words, "voice": voice, "text": " ".join(w["word"] for w in words)}
+
+
 def transcribe(upload_id: str, language: str, progress: ProgressCb, lyrics: str = "",
-               vocab: Optional[list] = None, quality: str = "fast") -> dict:
+               vocab: Optional[list] = None, quality: str = "fast", offset: float = 0.0) -> dict:
     """lyrics = testo da suggerire a Whisper (l'interfaccia non lo manda: SPEC §9); vocab = parole/nomi ricorrenti
-    dell'utente; quality = "fast" | "precise". "voice" = intervalli con voce ([] senza voce separata)."""
+    dell'utente; quality = "fast" | "precise"; offset = secondi del video a cui parte la traccia separata (vedi
+    song_offset). "voice" = intervalli con voce ([] senza voce separata); "failed" = motivo per cui le parole mancano
+    pur avendo trovato la voce."""
     q = QUALITY.get(quality, QUALITY["fast"])
     src = source_path(upload_id)
     if src is None:
         raise RuntimeError("Video non trovato: ricaricalo")
     ext = ext_audio_path(upload_id)
     audio = ext or src
-    d = audio_dir(audio)
+    skip, start, end = 0.0, 0.0, float("inf")
+    if ext:
+        # l'analisi non dipende da quando parte la canzone: spostandola a mano si riusa quella già fatta
+        skip, start, end = max(0.0, -offset), max(0.0, offset), probe(src)["duration"] or end
+    d = audio_dir(audio, skip)
     prompt = tx.build_prompt(language, lyrics, vocab or [])
     vocab_text = tx.vocab_line(vocab or [])
     key = hashlib.sha1(json.dumps([PIPELINE_VERSION, quality, prompt, d.name], ensure_ascii=False).encode()).hexdigest()[:10]
@@ -308,7 +409,7 @@ def transcribe(upload_id: str, language: str, progress: ProgressCb, lyrics: str 
         try:
             data = json.loads(cache_f.read_text(encoding="utf-8"))
             progress("cache", 1.0)
-            return data
+            return _in_video(data, start, end) if ext else data
         except Exception:
             cache_f.unlink(missing_ok=True)
 
@@ -320,9 +421,8 @@ def transcribe(upload_id: str, language: str, progress: ProgressCb, lyrics: str 
     progress("Estrazione audio", 0.0)
     wav = d / "audio.wav"
     if not wav.exists():
-        # la canzone separata parte con il video: oltre la fine del video non serve (e costerebbe minuti di analisi)
-        secs = probe(src)["duration"] if ext else 0
-        extract_wav(audio, wav, secs + 1 if secs > 0 else 0)
+        # della canzone separata bastano i secondi che dura il video: tutta costerebbe minuti di analisi
+        extract_wav(audio, wav, end + 1 if end < float("inf") else 0, skip)
     duration = _audio_seconds(wav)
     timings["audio_s"] = round(time.time() - t0, 1)
     progress("Estrazione audio", 0.04)
@@ -371,7 +471,9 @@ def transcribe(upload_id: str, language: str, progress: ProgressCb, lyrics: str 
     except Exception as e:  # noqa
         log(f"Whisper sul mix fallito: {e}")
         errors.append(str(e))
-    if voc_words is None and mix_words is None:
+    voice = voice_activity(voc, duration) if voc is not None else []
+    failed = voc_words is None and mix_words is None
+    if failed and not voice:   # sapendo dove si canta il testo dell'utente si piazza lo stesso
         raise RuntimeError(errors[-1] if errors else "Trascrizione (Whisper) non riuscita")
     timings["whisper_s"] = round(time.time() - t0, 1)
 
@@ -384,7 +486,7 @@ def transcribe(upload_id: str, language: str, progress: ProgressCb, lyrics: str 
 
     result = {
         "words": words,
-        "voice": voice_activity(voc, duration) if voc is not None else [],
+        "voice": voice,
         "text": " ".join(w["word"] for w in words),
         "language": language,
         "vocalsSeparated": use_vocals,
@@ -395,7 +497,9 @@ def transcribe(upload_id: str, language: str, progress: ProgressCb, lyrics: str 
     }
     if warnings:
         result["warning"] = " · ".join(warnings)
+    if failed:
+        result["failed"] = errors[-1]
     if _good(result["words"]) > 0:   # niente cache per i risultati vuoti: il prossimo tentativo riparte
         cache_f.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     progress("Fatto", 1.0)
-    return result
+    return _in_video(result, start, end) if ext else result

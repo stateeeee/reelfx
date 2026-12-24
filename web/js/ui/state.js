@@ -4,7 +4,7 @@ export const state = {
   W: 1920, H: 1080,
   video: null,             // {name, file, url, duration, width, height, fps}
   serverOk: null,          // null = non verificato, true/false
-  audio: null,             // traccia audio separata {name, file, url, duration} (sostituisce l'audio del video)
+  audio: null,             // traccia audio separata {name, file, url, duration, ...UNPLACED} (sostituisce l'audio del video)
   audioUpload: 'none',     // none | uploading | ok | error
   health: null,            // risposta di /api/health {demucs, whisper, ffmpeg, outDir, …}
   serverId: null,
@@ -26,6 +26,12 @@ export const state = {
   busy: null,              // {label, progress|null, cancel?: funzione che annulla}
   msg: null,               // {text, kind}
 };
+/** Posizione della traccia separata nel video. offset = secondo del video a cui parte (negativo: il video parte a canzone
+ *  già iniziata); auto = quello trovato dal server; manual = scritto dall'utente; found = la canzone è nell'audio del video. */
+export const UNPLACED = Object.freeze({ offset: 0, auto: 0, manual: false, found: false });
+/** Dove la traccia separata non c'è (sigla, coda) si sente l'audio del video? Se la canzone non è stata né trovata né
+ *  spostata il suo audio non c'entra (es. la presa diretta della camera): resta il silenzio. */
+export const keepsVideoAudio = (a) => !!a && (a.found || a.offset !== 0);
 const subs = new Set();
 export const on = (fn) => (subs.add(fn), () => subs.delete(fn));
 export function emit(kind, data) { for (const fn of [...subs]) fn(kind, data); }

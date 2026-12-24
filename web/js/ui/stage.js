@@ -1,5 +1,5 @@
 // Canvas: video in cover + sottotitoli, play/pausa, selezione, editing inline.
-import { state, emit, on, getBlock, fmtTime, notify, setBusy } from './state.js';
+import { state, emit, on, getBlock, fmtTime, notify, setBusy, keepsVideoAudio, UNPLACED } from './state.js';
 import { activeBlocks, bboxOf, drawOverlayOpacity, warmOne } from './render.js';
 import { select, setBlockText, deleteBlock, undo, clearHistory } from './actions.js';
 import { loadProject, saveNow } from './project.js';
@@ -134,6 +134,7 @@ async function openVideo(file) {
   leftover = null;
   state.video = { name: file.name, file, url, duration, width: video.videoWidth, height: video.videoHeight, fps: null };
   state.blocks = []; state.selectedId = null; state.serverId = null; state.playing = false;
+  if (state.audio) Object.assign(state.audio, UNPLACED);   // il punto in cui parte valeva per il video precedente
   clearHistory();
   const saved = loadProject(file, duration);
   if (saved) {
@@ -144,9 +145,11 @@ async function openVideo(file) {
     for (const k of ['scale', 'offX', 'offY', 'videoOpacity', 'textOpacity']) if (typeof saved[k] === 'number') state[k] = saved[k];
     state.language = saved.language || state.language; state.selectedTemplate = saved.selectedTemplate || null;
     const lost = saved.audioName && !state.audio;   // il file della traccia separata non si può salvare: va ricaricato
+    const old = !(saved.v >= 2) && state.blocks.length > 0;
     notify((saved.copied ? `Ripresi i sottotitoli del video con lo stesso nome e la stessa durata (${state.blocks.length} blocchi).`
       : `Progetto ripristinato dal salvataggio automatico (${state.blocks.length} blocchi).`)
-      + (lost ? ` Usava la traccia audio "${saved.audioName}": ricaricala nella configurazione, altrimenti vale l'audio del video.` : ''), lost ? 'warn' : 'ok');
+      + (lost ? ` Usava la traccia audio "${saved.audioName}": ricaricala nella configurazione, altrimenti vale l'audio del video.` : '')
+      + (old ? ' È stato fatto con una versione precedente: se i sottotitoli non sono a tempo premi "Rigenera da capo".' : ''), lost || old ? 'warn' : 'ok');
   } else notify(null);
   video.currentTime = 0;
   emit('video'); emit('blocks'); emit('selection'); emit('settings'); emit('text');
@@ -172,12 +175,23 @@ function setAudSource() {
   if (state.audio) { aud.src = state.audio.url; video.muted = true; syncAud(); }
   else { aud.removeAttribute('src'); aud.load(); video.muted = false; }
 }
-/** Tiene la traccia audio allineata al video (stesso tempo, entro 0,12 s). */
+/** Tiene la traccia audio allineata al video (entro 0,12 s); parte a state.audio.offset secondi del video. Dove non c'è
+ *  (sigla, coda) si sente l'audio del video, come nell'export. */
 function syncAud() {
   if (!state.audio || !aud.src) return;
-  const t = video.currentTime, dur = isFinite(aud.duration) ? aud.duration : Infinity;
-  if (video.paused || t >= dur) { if (!aud.paused) aud.pause(); if (Math.abs(aud.currentTime - Math.min(t, dur)) > 0.05) aud.currentTime = Math.min(t, dur); return; }
-  if (Math.abs(aud.currentTime - t) > 0.12) aud.currentTime = t;
+  const t = video.currentTime - state.audio.offset, dur = isFinite(aud.duration) ? aud.duration : Infinity;
+  const inside = t >= 0 && t < dur;
+  video.muted = inside || !keepsVideoAudio(state.audio);
+  if (video.paused || !inside) {
+    const still = Math.max(0, Math.min(t, dur));
+    if (!aud.paused) aud.pause();
+    if (Math.abs(aud.currentTime - still) > 0.05) aud.currentTime = still;
+    return;
+  }
+  const late = t - aud.currentTime;
+  if (Math.abs(late) > 0.12) aud.currentTime = t;
+  // i centesimi persi alla partenza si recuperano accelerando appena: un salto si sentirebbe
+  aud.playbackRate = Math.abs(late) > 0.02 && Math.abs(late) <= 0.12 ? 1 + Math.max(-0.1, Math.min(0.1, late * 3)) : 1;
   if (aud.paused) aud.play().catch(() => {});
 }
 export function pause() { if (video && !video.paused) video.pause(); }

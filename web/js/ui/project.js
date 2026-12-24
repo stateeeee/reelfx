@@ -1,5 +1,5 @@
 // Salvataggio automatico del progetto in localStorage: uno per ogni file video (nome + dimensione, così due video
-// diversi con lo stesso nome, es. IMG_0001.MOV, non si sovrascrivono).
+// diversi con lo stesso nome, es. IMG_0001.MOV, non si sovrascrivono). v: 2 = i tempi tengono conto della sigla.
 import { state, notify } from './state.js';
 
 const PREFIX = 'reelfx:project:';
@@ -22,7 +22,7 @@ export function saveNow() {
   if (!state.video) return;
   const key = keyOf(state.video.file);
   const value = JSON.stringify({
-    v: 1, savedAt: Date.now(), duration: state.video.duration,
+    v: 2, savedAt: Date.now(), duration: state.video.duration,
     blocks: state.blocks, text: state.text, position: state.position, align: state.align,
     scale: state.scale, offX: state.offX, offY: state.offY, videoOpacity: state.videoOpacity, textOpacity: state.textOpacity,
     language: state.language, selectedTemplate: state.selectedTemplate, audioName: state.audio?.name || null,
@@ -39,6 +39,18 @@ export function saveNow() {
   warned = !ok;
 }
 export function saveSoon() { clearTimeout(timer); timer = setTimeout(saveNow, 350); }
+
+/** Secondo a cui parte la canzone, se l'utente l'ha scritto a mano per questo video e questa traccia (null = automatico). */
+const offsetKey = () => `reelfx:offset:${[state.video.file, state.audio.file].map((f) => `${f.name}|${f.size}`).join('|')}`;
+export function savedOffset() {
+  let v = null;
+  try { v = localStorage.getItem(offsetKey()); } catch (_) { /* memoria non disponibile */ }
+  return v !== null && Number.isFinite(Number(v)) ? Number(v) : null;
+}
+export function saveOffset(v) {
+  if (v !== null) write(offsetKey(), String(v));
+  else try { localStorage.removeItem(offsetKey()); } catch (_) { /* memoria non disponibile */ }
+}
 
 /** Progetto salvato per questo file. Se manca, quello di un video con lo stesso nome e la stessa durata (±1 s), cioè il
  *  video riesportato dal montaggio: si riparte da una copia (.copied), l'originale resta com'è. */

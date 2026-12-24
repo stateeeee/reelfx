@@ -6,7 +6,16 @@ opzioni.json (facoltativo): {"prompt": str, "pad": secondi di silenzio aggiunti 
 Il JSON di uscita contiene i segmenti con le metriche di Whisper (servono al filtro anti-allucinazioni
 in transcript.py) e le parole con probabilità."""
 import json
+import os
 import sys
+
+
+def _write(out, res):
+    """Scrive il risultato: il file compare solo quando è completo (per la pipeline vuol dire "fatto")."""
+    tmp = out + ".part"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(res, f, ensure_ascii=False)
+    os.replace(tmp, out)
 
 
 def _joins(raw, words):
@@ -51,16 +60,29 @@ def main():
                          "no_speech_prob": float(seg.get("no_speech_prob", 0.0)),
                          "compression_ratio": float(seg.get("compression_ratio", 0.0)),
                          "words": words})
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump({"segments": segments,
-                   "words": [w for s in segments for w in s["words"]],
-                   "text": (res.get("text") or "").strip(),
-                   "language": res.get("language") or lang}, f, ensure_ascii=False)
+    _write(out, {"segments": segments,
+                 "words": [w for s in segments for w in s["words"]],
+                 "text": (res.get("text") or "").strip(),
+                 "language": res.get("language") or lang})
+
+
+def load_audio(path):
+    """Campioni mono 16 kHz letti con ffmpeg. Non si passa il percorso a faster-whisper: lo aprirebbe con PyAV, e una
+    versione di PyAV incompatibile (dalla 19: "unexpected keyword argument 'metadata_errors'") fa fallire ogni analisi."""
+    import shutil
+    import subprocess
+    import numpy as np
+    r = subprocess.run([shutil.which("ffmpeg") or "ffmpeg", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(path),
+                        "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True, stdin=subprocess.DEVNULL)
+    if r.returncode != 0 or not r.stdout:
+        raise RuntimeError("audio non leggibile (ffmpeg): " + r.stderr.decode("utf-8", "replace").strip()[-300:])
+    return np.frombuffer(r.stdout, dtype="<i2").astype(np.float32) / 32768.0
 
 
 def main_win(audio, out, lang, repo, opts, pad):
     """Windows: faster-whisper (CTranslate2). Stesso JSON di uscita della versione mlx."""
     from faster_whisper import WhisperModel
+    samples = load_audio(audio)
     try:
         import ctranslate2
         gpu = ctranslate2.get_cuda_device_count() > 0
@@ -76,7 +98,7 @@ def main_win(audio, out, lang, repo, opts, pad):
 
     def run(device, ctype):
         model = WhisperModel(repo, device=device, compute_type=ctype)
-        gen, info = model.transcribe(audio, **kw)
+        gen, info = model.transcribe(samples, **kw)
         total = max(float(getattr(info, "duration", 0) or 0), 1.0)
         segs = []
         for seg in gen:   # il generatore trascrive man mano: da qui la percentuale
@@ -109,11 +131,11 @@ def main_win(audio, out, lang, repo, opts, pad):
                          "no_speech_prob": float(seg.no_speech_prob),
                          "compression_ratio": float(seg.compression_ratio),
                          "words": words})
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump({"segments": segments,
-                   "words": [w for s in segments for w in s["words"]],
-                   "text": " ".join(s["text"] for s in segments).strip(),
-                   "language": getattr(info, "language", None) or lang}, f, ensure_ascii=False)
+    _write(out, {"segments": segments,
+                 "words": [w for s in segments for w in s["words"]],
+                 "text": " ".join(s["text"] for s in segments).strip(),
+                 "language": getattr(info, "language", None) or lang})
+    os._exit(0)   # senza smontare CTranslate2/CUDA, che su Windows a volte non finisce più
 
 
 if __name__ == "__main__":

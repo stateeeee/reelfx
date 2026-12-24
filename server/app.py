@@ -305,7 +305,8 @@ async def upload_audio(uid: str, request: Request, name: str = "audio.mp3"):
             raise HTTPException(400, f"File audio non valido: {common.explain(e)}")
         _drop_ext_audio(uid, d)
         os.replace(tmp, d / f"extaudio{ext}")
-        return {"ok": True, "duration": info["duration"]}
+        offset, found = await run_in_threadpool(pipeline.song_offset, uid)   # a che secondo del video parte la canzone
+        return {"ok": True, "duration": info["duration"], "offset": offset, "found": found}
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -323,6 +324,7 @@ class TranscribeReq(BaseModel):
     lyrics: str = ""            # testo scritto dall'utente (modalità Start): guida Whisper
     vocab: list[str] = []       # parole/nomi ricorrenti dell'utente (dizionario + correzioni imparate)
     quality: str = "fast"       # fast | precise
+    offset: float = 0.0         # secondi del video a cui parte la traccia separata (negativo = canzone già iniziata)
 
 
 @app.post("/api/transcribe")
@@ -332,8 +334,10 @@ def transcribe(req: TranscribeReq):
     quality = req.quality if req.quality in pipeline.QUALITY else "fast"
     lyrics = str(req.lyrics or "")[:4000]
     vocab = [str(v)[:40] for v in (req.vocab or [])[:200] if str(v).strip()]
+    if not math.isfinite(req.offset):
+        raise HTTPException(400, "Inizio della canzone non valido")
     jid = _new_job("transcribe", req.id)
-    QUEUE.put((jid, lambda progress: pipeline.transcribe(req.id, lang, progress, lyrics, vocab, quality)))
+    QUEUE.put((jid, lambda progress: pipeline.transcribe(req.id, lang, progress, lyrics, vocab, quality, req.offset)))
     return {"job": jid}
 
 
@@ -378,13 +382,16 @@ class ExportReq(BaseModel):
     fps: float
     duration: float
     videoOpacity: float = 100.0
+    audioOffset: float = 0.0    # secondi del video a cui parte la traccia separata, come nell'anteprima
+    videoAudio: bool = False    # dove la traccia separata non c'è (sigla, coda) resta l'audio del video
 
 
 @app.post("/api/export/start")
 def export_start(req: ExportReq):
     _check_upload_id(req.id)
     if not (16 <= req.width <= 4096 and 16 <= req.height <= 4096 and req.width % 2 == 0 and req.height % 2 == 0
-            and 1 <= req.fps <= 120 and math.isfinite(req.duration) and req.duration > 0 and 0 <= req.videoOpacity <= 100):
+            and 1 <= req.fps <= 120 and math.isfinite(req.duration) and req.duration > 0 and 0 <= req.videoOpacity <= 100
+            and math.isfinite(req.audioOffset)):
         raise HTTPException(400, "Parametri export non validi")
     _drop_abandoned_exports()
     _need_space(EXPORTS, EXPORT_FREE)

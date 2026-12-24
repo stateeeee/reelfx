@@ -1,6 +1,7 @@
 // Controllo server e upload in background del video e della traccia audio separata.
 import * as api from '../api.js';
 import { state, emit, notify } from './state.js';
+import { savedOffset } from './project.js';
 
 let watchTimer = null;
 /** Verifica il server. Se non risponde lo ricontrolla da solo ogni 3 s (es. pagina aperta prima che il server
@@ -66,13 +67,24 @@ export function syncAudio() {
   if (!state.serverId) return null;   // partirà dopo l'upload del video
   return (syncing ??= sync().finally(() => { syncing = null; }));
 }
+/** Il server ha cercato la canzone nell'audio del video (r = {offset, found}); il secondo scritto dall'utente ha la precedenza. */
+function placed(a, r) {
+  if (state.audio !== a || !state.video) return;
+  const mine = savedOffset();
+  a.auto = Number(r.offset) || 0; a.found = !!r.found;
+  a.manual = mine !== null; a.offset = mine ?? a.auto;
+  const s = Math.abs(a.offset).toFixed(1).replace('.', ',');
+  if (a.offset > 0) notify(`Canzone a tempo con il video: parte a ${s} s${a.manual ? ' (scritto da te)' : ', prima resta l\'audio del video'}.`, 'ok');
+  else if (a.offset < 0) notify(`Canzone a tempo con il video: il video parte dal secondo ${s} della canzone.`, 'ok');
+  else if (!a.found && !a.manual) notify('Non trovo questa canzone nell\'audio del video, quindi parte insieme al video. Se il video ha una sigla, scrivi in "Carica Audio" a che secondo parte la canzone.', 'warn');
+}
 async function sync() {
   audioError = '';
   while (state.serverId && !audioReady()) {
     const id = state.serverId, a = state.audio;
     state.audioUpload = a ? 'uploading' : 'none'; emit('server');
     try {
-      if (a) await api.uploadAudio(id, a.file); else await api.deleteAudio(id);
+      if (a) placed(a, await api.uploadAudio(id, a.file)); else await api.deleteAudio(id);
       onServer = { id, audio: a };
     } catch (e) {
       if (state.serverId !== id || state.audio !== a) continue;

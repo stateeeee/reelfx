@@ -2,6 +2,7 @@
 
 Esecuzione: cd server && python3 -m unittest discover -s tests -v
 """
+import cmath
 import json
 import os
 import shutil
@@ -279,6 +280,77 @@ class HdrExportTest(TmpCase):
         for c in frame_rgb(out, 0.2, 64, 48):
             self.assertAlmostEqual(c, 99, delta=4)
         self.assertFalse((self.tmp / "export" / "job").exists())
+
+
+@unittest.skipUnless(HAVE_FFMPEG, "ffmpeg non installato")
+class SongExportTest(TmpCase):
+    """Canzone separata (tono a 440 Hz) che non parte con il video, il cui audio è un tono a 880 Hz."""
+    OWN, SONG = 880, 440
+
+    def export_audio(self, song="sine=frequency=440:duration=1", video_sound=True, channels=2, **params):
+        """Esporta 2 s di video e ritorna level(frequenza, da, a) = ampiezza media di quel tono nell'MP4 (0..1)."""
+        src, wav = self.tmp / "source.mp4", self.tmp / "song.wav"
+        own = ["-f", "lavfi", "-i", "sine=frequency=880:duration=2:sample_rate=48000"] if video_sound else []
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=64x48:r=10:d=2", *own,
+                        "-af", "volume=4", "-ac", "2", "-c:v", "libx264", "-preset", "ultrafast", str(src)], check=True)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", song,
+                        "-af", "volume=4," + ("pan=stereo|c0=c0|c1=c0" if channels == 2 else "anull"), str(wav)], check=True)
+        self.patch(export, "EXPORTS", self.tmp / "export")
+        self.patch(export, "OUT_DIR", self.tmp / "out")
+        self.patch(export, "source_path", lambda uid: src)
+        self.patch(export, "ext_audio_path", lambda uid: wav)
+        frames = export.frames_dir("job")
+        frames.mkdir(parents=True)
+        for i in range(20):
+            png_rgba(frames / f"f_{i}.png", 64, 48, lambda x: (0, 0, 0, 0))
+        out = export.run_export("job", {"id": "x", "width": 64, "height": 48, "fps": 10, "duration": 2, **params},
+                                "v.mp4", lambda *a: None, 20)["path"]
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", out, "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
+                             capture_output=True, check=True).stdout
+        pcm = memoryview(raw).cast("h")
+
+        def level(freq, start, end):
+            s = pcm[int(start * 8000):int(end * 8000)]
+            return 2 * abs(sum(v * cmath.exp(-2j * cmath.pi * freq * i / 8000) for i, v in enumerate(s))) / len(s) / 32768
+        return level
+
+    def assert_only(self, level, freq, start, end):
+        other = self.SONG if freq == self.OWN else self.OWN
+        self.assertGreater(level(freq, start, end), 0.35, (freq, start, end))
+        self.assertLess(level(other, start, end), 0.01, (other, start, end))
+
+    def test_intro_and_ending_keep_the_video_sound(self):
+        level = self.export_audio(audioOffset=0.6, videoAudio=True)   # canzone da 0,6 a 1,6 s
+        self.assert_only(level, self.OWN, 0.05, 0.58)
+        self.assert_only(level, self.SONG, 0.62, 1.58)
+        self.assert_only(level, self.OWN, 1.62, 1.95)
+
+    def test_without_video_sound(self):
+        level = self.export_audio(audioOffset=0.6)
+        self.assertLess(level(self.OWN, 0.05, 0.58), 0.01)
+        self.assert_only(level, self.SONG, 0.62, 1.58)
+
+    def test_song_already_started(self):
+        level = self.export_audio("aevalsrc=0.125*sin(2*PI*440*t)*gte(t\\,1):d=4", audioOffset=-1.0, videoAudio=True)
+        self.assert_only(level, self.SONG, 0.05, 1.95)
+
+    def test_mute_video(self):
+        level = self.export_audio(video_sound=False, audioOffset=0.6, videoAudio=True)
+        self.assertLess(level(self.SONG, 0.05, 0.58), 0.01)
+        self.assert_only(level, self.SONG, 0.62, 1.58)
+
+    def test_mono_song_is_not_quieter(self):
+        levels = [self.export_audio(channels=c, audioOffset=0.6, videoAudio=True)(self.SONG, 0.7, 1.5) for c in (1, 2)]
+        self.assertAlmostEqual(levels[0], levels[1], delta=0.02)
+
+    def test_filter_only_when_needed(self):
+        src, song = self.tmp / "v.mp4", self.tmp / "s.wav"
+        self.patch(export, "audio_stream", lambda p: {"codec_name": "aac", "channels": 2})
+        self.patch(export, "probe_audio", lambda p: {"duration": 10.0})
+        self.assertEqual(export.song_filter(src, song, 0, True, 10), "")     # la canzone copre tutto: si copia com'è
+        self.assertEqual(export.song_filter(src, song, 0, False, 20), "")
+        self.assertEqual(export.song_filter(src, song, -2, True, 5), "[2:a:0]atrim=start=2.0000,asetpts=PTS-STARTPTS[a]")
+        self.assertIn("amix", export.song_filter(src, song, 0, True, 20))    # canzone più corta: poi l'audio del video
 
 
 if __name__ == "__main__":

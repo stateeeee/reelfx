@@ -1,6 +1,7 @@
 // Traccia audio separata (il brano): sostituisce l'audio del video in anteprima, in Auto/allineamento e nell'export.
-import { state, emit, notify } from './state.js';
+import { state, emit, notify, UNPLACED } from './state.js';
 import { syncAudio } from './upload.js';
+import { saveOffset } from './project.js';
 
 const AUDIO_RE = /\.(wav|mp3|m4a|aac|flac|ogg|oga|opus|mp4)$/i;
 export const isAudioFile = (f) => (f.type.startsWith('audio/') || AUDIO_RE.test(f.name));
@@ -28,14 +29,14 @@ export async function setAudioFile(file) {
   catch (e) { URL.revokeObjectURL(url); if (me === picked) notify(e.message, 'error'); return; }
   if (me !== picked || locked()) { URL.revokeObjectURL(url); return; }   // nel frattempo è partita un'analisi o un export
   const old = state.audio;
-  state.audio = { name: file.name, file, url, duration };
+  state.audio = { name: file.name, file, url, duration, ...UNPLACED };   // la mette a tempo il server (upload.js)
   state.audioUpload = 'none';
   if (old) URL.revokeObjectURL(old.url);
   wave = null;
   emit('audio');
   syncAudio();
   const v = state.video;
-  if (v && isFinite(duration) && Math.abs(duration - v.duration) > 1) notify(`Traccia audio caricata. Durata diversa dal video (${duration.toFixed(1)} s contro ${v.duration.toFixed(1)} s): parte insieme al video e l'export dura quanto il video.`, 'warn');
+  if (v && isFinite(duration) && Math.abs(duration - v.duration) > 1) notify(`Traccia audio caricata. Durata diversa dal video (${duration.toFixed(1)} s contro ${v.duration.toFixed(1)} s): cerco il punto del video in cui parte. L'export dura quanto il video.`, 'ok');
   else notify('Traccia audio caricata: verrà usata al posto dell\'audio del video.', 'ok');
 }
 
@@ -47,6 +48,18 @@ export function removeAudio() {
   emit('audio');
   syncAudio();
   notify('Traccia audio rimossa: verrà usato l\'audio originale del video.', 'ok');
+}
+
+/** Secondo del video a cui parte la canzone, scritto a mano; casella vuota = torna quello trovato dal server. */
+export function setAudioOffset(value) {
+  const a = state.audio, v = state.video;
+  if (!a || !v || locked()) return;
+  const n = String(value).trim() === '' ? NaN : Number(value);
+  a.manual = Number.isFinite(n);
+  a.offset = a.manual ? Math.max(0.1 - a.duration, Math.min(v.duration - 0.1, n)) : a.auto;
+  saveOffset(a.manual ? a.offset : null);
+  emit('offset');
+  if (state.blocks.length) notify('Canzone spostata. Premi "Rigenera da capo" per spostare anche i sottotitoli: l\'analisi è già fatta, ci mette un attimo.', 'warn');
 }
 
 /** Volume medio di PEAKS tratti della traccia. */

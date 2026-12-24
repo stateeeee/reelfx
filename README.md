@@ -42,7 +42,8 @@ I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenz
 2. Premi **Crea Reel**. Nella pagina di configurazione (scorri verso il basso) scegli il formato, trascina o scegli il video, scrivi il testo (o scegli Ai Analysis) e premi **Start**: si apre l'editor.
    Mentre Ai Analysis / Start o l'export sono in corso puoi premere **Annulla**: l'analisi annullata lascia i sottotitoli com'erano, l'export annullato cancella il lavoro a metà.
    Puoi sempre tornare indietro (pulsante "Configurazione" o Indietro del browser), alla Home, rimuovere il video, eliminare i sottotitoli e annullare (⌘Z).
-3. **Ai Analysis**: separa la voce, trascrive e crea subito i sottotitoli (30 s di audio = ~2 min su CPU). Oppure scrivi tu il testo (le virgole separano i blocchi) e premi **Start**: i blocchi vengono allineati all'audio (parole sbagliate tollerate); puoi incollare anche il testo della canzone intera: vengono usate solo le frasi cantate nel video. Se il testo non assomiglia a ciò che Whisper sente, i blocchi vengono distribuiti dove c'è voce, con un avviso.
+3. **Ai Analysis**: separa la voce, trascrive e crea subito i sottotitoli (30 s di audio = ~2 min su CPU). Oppure scrivi tu il testo (le virgole separano i blocchi) e premi **Start**: i blocchi vengono allineati all'audio (parole sbagliate tollerate); puoi incollare anche il testo della canzone intera: vengono usate solo le frasi cantate nel video. Se il testo non assomiglia a ciò che Whisper sente, i blocchi vengono distribuiti dove c'è voce, con un avviso. Se l'analisi non riesce, un errore avvisa che i sottotitoli **non** sono a tempo.
+   **Carica Audio** (facoltativo): la canzone viene messa a tempo da sola con il video, anche se c'è una sigla (lì resta l'audio del video) o la clip parte a canzone già iniziata. Se il video è muto, scrivi tu il secondo in "La canzone parte al secondo".
    **Precisione trascrizione** (in Configurazione): scegli **Veloce** (default) o **Precisa** (~3-4 volte più lenta, scarica ~3 GB al primo uso). In **Parole ricorrenti** scrivi nome dell'artista, featuring e slang: Whisper li riconosce meglio.
    Quando correggi una parola sul canvas, ReelFX la ricorda e la applica da sola alle analisi successive (le correzioni si azzerano con **Azzera**).
    Clic sul canvas = seleziona, doppio clic = modifica il testo, trascina i blocchi nella timeline (corpo = sposta, bordi = inizio/fine).
@@ -59,7 +60,7 @@ I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenz
 
 ## Test
 - Layout (funzioni pure, 45 test): `node --test "web/js/layout/test/*.test.mjs"`
-- Server (96 test, serve ffmpeg): `cd server && ../.venv/bin/python -m unittest discover -s tests`
+- Server (112 test, serve ffmpeg): `cd server && ../.venv/bin/python -m unittest discover -s tests`
 - App intera nel browser con un motore AI finto (nel cloud, con Playwright): `node --test tools/e2e/ui.test.cjs`
 - Pagina con dati finti, senza server né motore: `http://127.0.0.1:8765/?mock=1`
-- Limiti noti: Whisper non capisce i ritornelli cantati/effettati (restituisce "..." o parole a caso): in quel caso Auto avvisa e Start distribuisce i blocchi uniformemente. Sui blocchi più corti del template l'animazione d'entrata viene accelerata (finisce entro metà blocco), così il testo compare sempre intero; sui blocchi lunghi è identica ad After Effects.
+- Limiti noti: Whisper non capisce i ritornelli cantati/effettati (restituisce "..." o parole a caso): in quel caso Auto avvisa e Start distribuisce i blocchi uniformemente sulla parte cantata. Sui blocchi più corti del template l'animazione d'entrata viene accelerata (finisce entro metà blocco), così il testo compare sempre intero; sui blocchi lunghi è identica ad After Effects.

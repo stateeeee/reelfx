@@ -104,6 +104,11 @@
             </div>
           </div>
           <div class="waveform-wrap"><canvas id="cfgWave"></canvas></div>
+          <div class="helper-row" id="cfgAudioSync">
+            <label for="cfgAudioOffset">La canzone parte al secondo</label>
+            <input type="number" id="cfgAudioOffset" step="0.05" value="0" title="Secondo del video in cui parte la canzone. Con il meno davanti: il video comincia a canzone già iniziata.">
+            <span class="grow" id="cfgAudioSyncNote"></span>
+          </div>
         </div>
         <div class="helper-row"><span>Se non carichi un file audio separato, verrà usato l'audio originale del video.</span></div>
       </section>
