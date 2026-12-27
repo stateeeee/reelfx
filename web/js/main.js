@@ -28,7 +28,7 @@ modulesReady.catch((e) => { console.error(e); bootMsg('Errore nel caricamento de
 if (deps.mock.engine || deps.mock.layout) document.title += ' (mock)';
 
 // ---------------------------------------------------------------- inizializzazione (una volta)
-let stageMod = null, cfgMod = null, previewMod = null, uiPromise = null;
+let stageMod = null, cfgMod = null, previewMod = null, expMod = null, uiPromise = null;
 function ensureUI(aspect) {
   if (uiPromise) return uiPromise;
   uiPromise = (async () => {
@@ -43,9 +43,11 @@ function ensureUI(aspect) {
     const cfg = await import('./ui/config.js'); cfgMod = cfg;
     const au = await import('./ui/audio.js');
     previewMod = await import('./ui/preview.js');
+    expMod = await import('./ui/export-dialog.js');
     stage.initStage(); stageMod = stage;
     tl.initTimeline();
     stage.setPlayheadCallback(tl.updatePlayhead);
+    stage.setClipCallback(tl.clipToast);
     split.initSplitter();
     panel.initPanel();
     panel.buildGrid();
@@ -91,6 +93,7 @@ function show(name) {
   if (stageMod) stageMod.pause();
   if (cfgMod) cfgMod.stopPreview();
   if (previewMod) previewMod.closePreview();
+  if (expMod) expMod.closeRange();
   const land = $(VIEWS.start);
   for (const [k, sel] of Object.entries(VIEWS)) {
     const el = $(sel), on_ = k === name;

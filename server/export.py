@@ -123,6 +123,8 @@ def song_filter(src: Path, song: Path, offset: float, keep: bool, dur: float) ->
     shift = offset_filter(offset)
     own = audio_stream(src) if keep else {}
     end = offset + (probe_audio(song)["duration"] or math.inf)
+    if end <= 0:   # canzone già finita: resta l'audio del video, o il silenzio
+        return "[0:a:0]aresample=48000:async=1:first_pts=0[a]" if own else "anullsrc=r=48000:cl=stereo[a]"
     if not own or (offset <= 0 and end >= dur):   # non c'è altro da sentire
         return f"[2:a:0]{shift}[a]" if shift else ""
 
@@ -236,23 +238,26 @@ def _publish(tmp: Path, name: str) -> tuple[Path, str, str | None]:
 def _run_export(job: str, params: dict, orig_name: str, progress, expected: int | None) -> dict:
     W, H = int(params["width"]), int(params["height"])
     fps, dur = float(params["fps"]), float(params["duration"])
+    begin = float(params.get("start") or 0)   # solo una parte del video: tutto il resto si misura da qui
     src = source_path(params["id"])
     if src is None:
         raise RuntimeError("Video non trovato: ricaricalo")
     folder = EXPORTS / job
-    start = _first_frame(frames_dir(job), expected)
+    first = _first_frame(frames_dir(job), expected)
     song = ext_audio_path(params["id"])   # canzone separata: sostituisce l'audio del video
-    mix = song_filter(src, song, params.get("audioOffset", 0.0), params.get("videoAudio", False), dur) if song else ""
+    mix = song_filter(src, song, params.get("audioOffset", 0.0) - begin, params.get("videoAudio", False), dur) if song else ""
     pre, opt = source_filters(video_stream(ffprobe(src)) or {}, folder)
     tmp = folder / "out.mp4"
     cmd = [FFMPEG, "-y", "-v", "error", "-nostats", "-progress", "pipe:1",
+           *(["-ss", f"{max(0.0, begin - 0.001):.6f}"] if begin else []),   # 1 ms prima: l'arrotondamento non salta un fotogramma
            "-protocol_whitelist", "file,pipe", "-i", str(src),
-           "-framerate", f"{fps:.6f}", "-start_number", str(start), "-i", os.path.join("frames", "f_%d.png")]
+           "-framerate", f"{fps:.6f}", "-start_number", str(first), "-i", os.path.join("frames", "f_%d.png")]
     if song:
         cmd += ["-protocol_whitelist", "file,pipe", "-i", str(song)]
     cmd += ["-filter_complex", ";".join(filter(None, (build_filter(W, H, fps, params.get("videoOpacity", 100), pre, opt), mix))),
             "-map", "[v]", "-map", "[a]" if mix else "2:a:0" if song else "0:a:0?", "-t", f"{dur:.4f}",
-            *encode_args(not mix and audio_codec(song or src) == "aac"), str(tmp)]
+            # tagliando l'inizio l'audio non si può copiare: i pacchetti AAC non cadono sul punto esatto
+            *encode_args(not mix and not begin and audio_codec(song or src) == "aac"), str(tmp)]
     _encode(cmd, folder, max(1.0, dur * fps), progress)
     if not tmp.exists():
         raise RuntimeError("codifica non riuscita (ffmpeg): file non creato")

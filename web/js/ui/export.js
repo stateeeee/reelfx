@@ -3,7 +3,7 @@ import * as api from '../api.js';
 import { state, keepsVideoAudio } from './state.js';
 import { drawOverlayOpacity } from './render.js';
 import { ensureUploaded } from './upload.js';
-import { exportFps, frameCount } from '../layout/frames.js';
+import { exportFps, partOf } from '../layout/frames.js';
 
 const BATCH = 8;
 const toBlob = (c) => new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('memoria insufficiente per creare i frame'))), 'image/png'));
@@ -11,14 +11,15 @@ const toBlob = (c) => new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : re
 /** Finestra "Salva con nome" del sistema: va aperta subito al clic (Chrome la rifiuta se passa troppo tempo).
  *  Ritorna il file scelto, o null se il browser non ce l'ha (Safari, Firefox): allora salva il server in Movies/ReelFX.
  *  Se l'utente chiude la finestra lancia l'errore "annullato". */
-export async function pickTarget() {
+export async function pickTarget(range = null) {
   if (!window.showSaveFilePicker) return null;
   const stem = state.video.name.replace(/\.[^.]*$/, '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}_\-. ]+/gu, '_');
   const name = [...stem].slice(0, 80).join('').replace(/^[ ._]+|[ ._]+$/g, '') || 'video';
+  const part = range ? `_${Math.round(range.start)}-${Math.round(range.start + range.duration)}s` : '';
   try {
     return await window.showSaveFilePicker({
       id: 'export', startIn: 'videos',   // la prima volta Filmati/Video, poi l'ultima cartella usata
-      suggestedName: `${name}_reel_${state.W}x${state.H}.mp4`,
+      suggestedName: `${name}_reel_${state.W}x${state.H}${part}.mp4`,
       types: [{ description: 'Video MP4', accept: { 'video/mp4': ['.mp4'] } }],
     });
   } catch (e) {
@@ -48,18 +49,19 @@ export function cancelExport() {
 // pagina chiusa a metà: il server libera subito i frame ricevuti
 window.addEventListener('pagehide', cancelExport);
 
-/** target = file scelto con pickTarget (null: salva il server nella sua cartella).
+/** target = file scelto con pickTarget (null: salva il server nella sua cartella). range = {start, duration} in secondi del
+ *  video se se ne esporta solo una parte (null = tutto).
  *  Ritorna {url: copia scaricabile o null, name, folder: dove è stato salvato, warning, frames}. */
-export async function runExport(onProgress, target = null) {
+export async function runExport(onProgress, target = null, range = null) {
   const me = current = { job: null, cancelled: false, stop: new AbortController() };
   const check = () => { if (me.cancelled) throw api.cancelled(); };
   try {
     onProgress('Preparo il video…', 0);
     await ensureUploaded();
     check();
-    const v = state.video, W = state.W, H = state.H, dur = v.duration;
-    const fps = exportFps(v.fps), N = frameCount(dur, fps);
-    const start = () => api.exportStart({ id: state.serverId, width: W, height: H, fps, duration: dur, videoOpacity: state.videoOpacity ?? 100,
+    const v = state.video, W = state.W, H = state.H, fps = exportFps(v.fps);
+    const { start: from, duration: dur, frames: N } = partOf(range, v.duration, fps);
+    const start = () => api.exportStart({ id: state.serverId, width: W, height: H, fps, start: from, duration: dur, videoOpacity: state.videoOpacity ?? 100,
       audioOffset: state.audio?.offset ?? 0, videoAudio: keepsVideoAudio(state.audio), saveAs: !!target });
     let r;
     try { r = await start(); }
@@ -70,7 +72,7 @@ export async function runExport(onProgress, target = null) {
       r = await start();
     }
     me.job = r.job;
-    await sendFrames(me.job, { W, H, N, fps, check, onProgress });
+    await sendFrames(me.job, { W, H, N, fps, from, check, onProgress });
     onProgress('Codifico il video…', 0.7);
     await api.exportFinish(me.job, N);
     r = await api.pollJob(me.job, (j) => onProgress('Codifico il video…', 0.7 + 0.28 * (typeof j.progress === 'number' ? j.progress : 0)));
@@ -98,14 +100,14 @@ export async function runExport(onProgress, target = null) {
   } finally { current = null; }
 }
 
-async function sendFrames(job, { W, H, N, fps, check, onProgress }) {
+async function sendFrames(job, { W, H, N, fps, from, check, onProgress }) {
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d');
   let emptyBlob = null, batch = [];
   const flush = async () => { if (batch.length) { const b = batch; batch = []; await api.exportFrames(job, b); } };
   for (let i = 0; i < N; i++) {
     check();
-    const t = i / fps;
+    const t = from + i / fps;
     const has = state.blocks.some((b) => b.templateId && t >= b.start && t < b.end);
     let blob;
     if (has) {

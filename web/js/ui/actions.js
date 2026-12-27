@@ -1,7 +1,8 @@
 // Mutazioni dello stato (blocchi, selezione, impostazioni) + autosalvataggio.
-import { state, emit, getBlock, notify } from './state.js';
+import { state, emit, getBlock, selectedBlocks, notify } from './state.js';
 import { saveSoon } from './project.js';
 import { learn } from './vocab.js';
+import { pasteBlocks } from '../layout/paste.js';
 
 let idc = 0;
 export const newId = () => 'b' + (++idc) + Math.random().toString(36).slice(2, 6);
@@ -42,20 +43,28 @@ export function undo() {
   if (o.align) state.align = o.align;
   for (const k of ['scale', 'offX', 'offY', 'videoOpacity', 'textOpacity']) if (typeof o[k] === 'number') state[k] = o[k];
   lastKey = null;
-  if (!state.blocks.some((b) => b.id === state.selectedId)) state.selectedId = null;
+  pruneSelection();
   emit('blocks'); emit('selection'); emit('text'); emit('settings'); emit('history'); saveSoon();
   return true;
 }
 
 export function syncText() { state.text = state.blocks.map((b) => b.text).join(', '); emit('text'); }
 
+const pruneSelection = () => { state.selected = state.selected.filter(getBlock); };
 export function setBlocks(arr, { snapshot = true } = {}) {
   if (frozen()) return;
   if (snapshot) checkpoint();
   state.blocks = arr;
-  if (!arr.some((b) => b.id === state.selectedId)) state.selectedId = null;
+  pruneSelection();
   emit('blocks'); emit('selection'); saveSoon();
 }
+export function selectMany(ids) {
+  if (ids.length === state.selected.length && ids.every((id) => state.selected.includes(id))) return;
+  commitField();
+  state.selected = ids.filter(getBlock);
+  emit('selection');
+}
+export const toggleSelect = (id) => selectMany(state.selected.includes(id) ? state.selected.filter((x) => x !== id) : [...state.selected, id]);
 export function select(id, { seek = false } = {}) {
   if (id !== state.selectedId) commitField();
   state.selectedId = id;
@@ -71,6 +80,15 @@ export function updateBlock(id, patch) {
   Object.assign(b, patch);
   emit('blocks'); saveSoon();
 }
+/** Stessa modifica a tutti i blocchi selezionati (un solo passo di annulla). */
+function updateSelected(patch) {
+  const list = selectedBlocks(), keys = Object.keys(patch);
+  if (list.length === 1) { updateBlock(list[0].id, patch); return; }
+  if (list.every((b) => keys.every((k) => b[k] === patch[k])) || frozen()) return;
+  checkpoint(`many:${state.selected.join()}:${keys.join()}`);
+  for (const b of list) Object.assign(b, patch);
+  emit('blocks'); saveSoon();
+}
 export function setBlockText(id, text) {
   text = String(text).normalize('NFC').replace(/[,\n]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!text || frozen()) return false;
@@ -83,21 +101,41 @@ export function deleteBlock(id) {
   if (frozen()) return;
   setBlocks(state.blocks.filter((b) => b.id !== id)); syncText();
 }
+export function deleteSelected() {
+  if (!state.selected.length || frozen()) return;
+  const gone = state.selected;
+  setBlocks(state.blocks.filter((b) => !gone.includes(b.id))); syncText();
+}
+// --- Copia e incolla (⌘C/⌘V, Ctrl su Windows): i blocchi copiati restano finché l'app è aperta, anche cambiando video.
+let clipboard = [];
+/** Ritorna quanti sottotitoli ha copiato. */
+export function copySelected() {
+  const list = selectedBlocks();
+  if (list.length) clipboard = JSON.parse(JSON.stringify(list));
+  return list.length;
+}
+/** Incolla al secondo at, al posto di quello che c'è. Ritorna quanti sottotitoli ha incollato. */
+export function pasteAt(at) {
+  if (!clipboard.length || !state.video || frozen()) return 0;
+  const r = pasteBlocks(state.blocks, clipboard, at, state.video.duration, newId);
+  if (!r.pasted.length) { notify('Qui il video è finito: sposta la testina più indietro e incolla di nuovo.', 'warn'); return 0; }
+  setBlocks(r.blocks); syncText();
+  selectMany(r.pasted);
+  if (r.lost) notify(`${r.lost === 1 ? 'Un sottotitolo copiato non ci stava' : r.lost + ' sottotitoli copiati non ci stavano'} prima della fine del video.`, 'warn');
+  return r.pasted.length;
+}
 export function clearBlocks() {
   if (!state.blocks.length || frozen()) return;
   setBlocks([]);
   notify('Sottotitoli eliminati (⌘Z / Ctrl+Z per recuperarli).', 'ok');
 }
 export function changeTemplate() {
-  const b = getBlock(state.selectedId);
-  if (!b || !state.selectedTemplate) return;
-  updateBlock(b.id, { templateId: state.selectedTemplate });
+  if (state.selected.length && state.selectedTemplate) updateSelected({ templateId: state.selectedTemplate });
 }
-// Posizione/Allineamento (pulsanti) e Scala/regolazioni fini (slider): con un blocco selezionato valgono solo per lui,
+// Posizione/Allineamento (pulsanti) e Scala/regolazioni fini (slider): valgono solo per i blocchi selezionati,
 // senza selezione valgono per tutti (e tolgono le impostazioni dei singoli blocchi). Il pulsante azzera la regolazione fine.
 function setSetting(patch, gestureKey) {
-  const b = getBlock(state.selectedId);
-  if (b) updateBlock(b.id, patch);
+  if (state.selected.length) updateSelected(patch);
   else {
     if (Object.keys(patch).every((k) => state[k] === patch[k] && state.blocks.every((x) => x[k] == null)) || frozen()) return;
     checkpoint(gestureKey);

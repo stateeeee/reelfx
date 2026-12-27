@@ -283,6 +283,53 @@ class HdrExportTest(TmpCase):
 
 
 @unittest.skipUnless(HAVE_FFMPEG, "ffmpeg non installato")
+class PartExportTest(TmpCase):
+    """Solo una parte: i fotogrammi, i sottotitoli e l'audio (AAC, di norma copiato) sono proprio quelli scelti."""
+
+    def check(self, rate, begin_frame):
+        fps, n = common.ratio(rate), 12
+        src = self.tmp / "source.mp4"   # il fotogramma k ha luminosità 40 + 4k; tono a 880 Hz, poi a 440 da metà della parte
+        change = (begin_frame + n / 2) / fps
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c=black:s=64x48:r={rate}:d=2",
+                        "-f", "lavfi", "-i", f"aevalsrc=0.5*sin(2*PI*t*if(lt(t\\,{change})\\,880\\,440)):d=2:s=48000",
+                        "-vf", "geq=lum='40+4*N':cb=128:cr=128", "-c:v", "libx264", "-g", "250", "-bf", "3", "-crf", "1",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", str(src)], check=True)
+        self.patch(export, "EXPORTS", self.tmp / "export")
+        self.patch(export, "OUT_DIR", self.tmp / "out")
+        self.patch(export, "source_path", lambda uid: src)
+        self.patch(export, "ext_audio_path", lambda uid: None)
+        frames = export.frames_dir("job")
+        frames.mkdir(parents=True)
+        for i in range(n):   # sottotitolo solo sul primo fotogramma, a sinistra
+            png_rgba(frames / f"f_{i}.png", 64, 48, lambda x: (255, 255, 255, 255 if i == 0 and x < 16 else 0))
+        out = export.run_export("job", {"id": "x", "width": 64, "height": 48, "fps": fps, "start": begin_frame / fps,
+                                        "duration": n / fps}, "v.mp4", lambda *a: None, n)["path"]
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", out, "-pix_fmt", "gray", "-f", "rawvideo", "-"],
+                             capture_output=True, check=True).stdout
+        size = 64 * 48
+        self.assertEqual(len(raw), n * size)
+        for k in range(n):
+            self.assertAlmostEqual(raw[k * size + size // 2 + 48], (24 + 4 * (begin_frame + k)) * 255 / 219, delta=2, msg=(rate, k))
+            self.assertEqual(raw[k * size + size // 2 + 4] > 200, k == 0, (rate, k))
+        pcm = memoryview(subprocess.run(["ffmpeg", "-v", "error", "-i", out, "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
+                                        capture_output=True, check=True).stdout).cast("h")
+        half = n / fps / 2
+
+        def level(freq, a, b):
+            s = pcm[int(a * 8000):int(b * 8000)]
+            return 2 * abs(sum(v * cmath.exp(-2j * cmath.pi * freq * i / 8000) for i, v in enumerate(s))) / len(s) / 32768
+        self.assertGreater(level(880, 0.02, half - 0.02), 0.35)
+        self.assertLess(level(440, 0.02, half - 0.02), 0.05)
+        self.assertGreater(level(440, half + 0.02, 2 * half - 0.02), 0.35)
+        self.assertLess(level(880, half + 0.02, 2 * half - 0.02), 0.05)
+
+    def test_exact_frames(self):
+        for rate, begin in (("25", 7), ("24000/1001", 13), ("30000/1001", 17), ("60", 23)):
+            with self.subTest(rate=rate):
+                self.check(rate, begin)
+
+
+@unittest.skipUnless(HAVE_FFMPEG, "ffmpeg non installato")
 class SongExportTest(TmpCase):
     """Canzone separata (tono a 440 Hz) che non parte con il video, il cui audio è un tono a 880 Hz."""
     OWN, SONG = 880, 440
@@ -301,10 +348,11 @@ class SongExportTest(TmpCase):
         self.patch(export, "ext_audio_path", lambda uid: wav)
         frames = export.frames_dir("job")
         frames.mkdir(parents=True)
-        for i in range(20):
+        dur = params.get("duration", 2)
+        for i in range(round(dur * 10)):
             png_rgba(frames / f"f_{i}.png", 64, 48, lambda x: (0, 0, 0, 0))
         out = export.run_export("job", {"id": "x", "width": 64, "height": 48, "fps": 10, "duration": 2, **params},
-                                "v.mp4", lambda *a: None, 20)["path"]
+                                "v.mp4", lambda *a: None, round(dur * 10))["path"]
         raw = subprocess.run(["ffmpeg", "-v", "error", "-i", out, "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
                              capture_output=True, check=True).stdout
         pcm = memoryview(raw).cast("h")
@@ -342,6 +390,19 @@ class SongExportTest(TmpCase):
     def test_mono_song_is_not_quieter(self):
         levels = [self.export_audio(channels=c, audioOffset=0.6, videoAudio=True)(self.SONG, 0.7, 1.5) for c in (1, 2)]
         self.assertAlmostEqual(levels[0], levels[1], delta=0.02)
+
+    def test_only_a_part(self):
+        """Parte da 0,4 a 1,9 s: sigla fino a 0,6, canzone fino a 1,6, poi di nuovo il video."""
+        level = self.export_audio(audioOffset=0.6, videoAudio=True, start=0.4, duration=1.5)
+        self.assert_only(level, self.OWN, 0.03, 0.18)
+        self.assert_only(level, self.SONG, 0.22, 1.18)
+        self.assert_only(level, self.OWN, 1.22, 1.45)
+
+    def test_part_after_the_song(self):
+        level = self.export_audio(audioOffset=0, videoAudio=True, start=1.2, duration=0.8)   # canzone finita a 1 s
+        self.assert_only(level, self.OWN, 0.05, 0.75)
+        level = self.export_audio(audioOffset=0, start=1.2, duration=0.8)
+        self.assertLess(level(self.OWN, 0.05, 0.75) + level(self.SONG, 0.05, 0.75), 0.01)
 
     def test_filter_only_when_needed(self):
         src, song = self.tmp / "v.mp4", self.tmp / "s.wav"

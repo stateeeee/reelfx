@@ -1,10 +1,11 @@
 // Pannello destro (SPEC §2.4).
 import { deps } from './deps.js';
-import { state, on, emit, selectedBlock, effScale, effOffX, effOffY } from './state.js';
+import { state, on, emit, selectedBlock, selectedBlocks, effScale, effOffX, effOffY } from './state.js';
 import * as A from './actions.js';
 import { runExport, cancelExport, pickTarget } from './export.js';
 import { checkServer, retryServer } from './upload.js';
 import { openPreview } from './preview.js';
+import { askRange } from './export-dialog.js';
 
 const $ = (s) => document.querySelector(s);
 let gridBuilt = false;
@@ -94,7 +95,7 @@ export function buildGrid() {
     c.querySelector('b').textContent = t.name.replace(/^\s*txt\s*/i, '');
     c.addEventListener('click', () => {
       // con un sottotitolo selezionato il template si applica subito; senza selezione resta il template scelto per Change
-      if (selectedBlock() && !state.busy && !state.exporting) { A.setSelectedTemplate(t.id); A.changeTemplate(); }
+      if (state.selected.length && !state.busy && !state.exporting) { A.setSelectedTemplate(t.id); A.changeTemplate(); }
       else A.setSelectedTemplate(state.selectedTemplate === t.id ? null : t.id);
     });
     grid.appendChild(c);
@@ -104,14 +105,16 @@ export function buildGrid() {
 
 async function doExport() {
   if (state.exporting || state.busy) return;
+  const range = await askRange();   // tutta la sequenza (null) o solo una parte
+  if (range === false || state.exporting || state.busy || !state.video) return;
   state.exporting = true; emit('busy');
   const prog = $('#expProg'), st = $('#expStatus'), link = $('#expLink');
   let target;
-  try { target = await pickTarget(); }   // dove salvarlo: si chiede subito, poi l'export va avanti da solo
+  try { target = await pickTarget(range); }   // dove salvarlo: si chiede subito, poi l'export va avanti da solo
   catch (_) { state.exporting = false; emit('busy'); return; }   // finestra chiusa: come se non avesse premuto Export
   try {
     link.hidden = true; prog.hidden = false; prog.value = 0; st.textContent = 'Avvio…';
-    const r = await runExport((label, p) => { st.textContent = `${label} ${Math.round(p * 100)}%`; prog.value = p; }, target);
+    const r = await runExport((label, p) => { st.textContent = `${label} ${Math.round(p * 100)}%`; prog.value = p; }, target, range);
     st.textContent = `Export completato (${r.frames} frame). ` + (r.warning || (target ? `Salvato come ${r.name} nella cartella che hai scelto.` : `Salvato in ${r.folder} come ${r.name}`));
     if (r.url) { link.href = r.url; link.download = r.name; link.textContent = r.warning ? 'Scarica il video' : 'Scarica una copia'; link.hidden = false; }
   } catch (e) {
@@ -122,7 +125,8 @@ async function doExport() {
 }
 
 function refresh() {
-  const b = selectedBlock(), busy = !!state.busy;
+  // one = l'unico selezionato (si può modificare); con più blocchi i comandi mostrano i valori del primo e valgono per tutti
+  const one = selectedBlock(), many = selectedBlocks(), b = many[0] || null, busy = !!state.busy;
   $('#btnClearBlocks').disabled = !state.blocks.length || busy || state.exporting;
   $('#blocksCount').textContent = state.blocks.length ? `(${state.blocks.length})` : '';
   // upload / server
@@ -137,7 +141,7 @@ function refresh() {
   // griglia
   if (gridBuilt) for (const c of document.querySelectorAll('#grid .card')) {
     c.classList.toggle('sel', c.dataset.id === state.selectedTemplate);
-    c.classList.toggle('use', !!b && b.templateId === c.dataset.id);
+    c.classList.toggle('use', many.some((x) => x.templateId === c.dataset.id));
   }
   // posizione/allineamento
   const pos = b ? (b.position || state.position) : state.position, al = b ? (b.align || state.align) : state.align;
@@ -156,10 +160,10 @@ function refresh() {
     const inp = $('#' + vid);
     if (document.activeElement !== inp) inp.value = String(v);
   }
-  $('#scopeHint').textContent = b ? 'Vale solo per il blocco selezionato.' : 'Nessun blocco selezionato: vale per tutti.';
+  $('#scopeHint').textContent = many.length > 1 ? `Vale per i ${many.length} blocchi selezionati.` : b ? 'Vale solo per il blocco selezionato.' : 'Nessun blocco selezionato: vale per tutti.';
   // editor blocco
-  $('#blockEd').hidden = !b;
-  if (b) {
+  $('#blockEd').hidden = !one;
+  if (one) {
     if (document.activeElement !== $('#bText')) $('#bText').value = b.text;
     if (document.activeElement !== $('#bStart')) $('#bStart').value = b.start.toFixed(2);
     if (document.activeElement !== $('#bEnd')) $('#bEnd').value = b.end.toFixed(2);

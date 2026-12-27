@@ -11,7 +11,9 @@ export const state = {
   uploadState: 'none',     // none | uploading | ok | error | noserver
   uploadPromise: null,
   blocks: [],              // {id,text,start,end,templateId,position,align,seed,scale,offX,offY} (null = valore globale)
-  selectedId: null,
+  selected: [],            // id dei blocchi selezionati (anche più di uno)
+  get selectedId() { return this.selected.length === 1 ? this.selected[0] : null; },   // l'unico selezionato, altrimenti null
+  set selectedId(id) { this.selected = id == null ? [] : [id]; },
   selectedTemplate: null,
   position: 'bottom',
   align: 'center',
@@ -37,6 +39,7 @@ export const on = (fn) => (subs.add(fn), () => subs.delete(fn));
 export function emit(kind, data) { for (const fn of [...subs]) fn(kind, data); }
 export const getBlock = (id) => state.blocks.find((b) => b.id === id) || null;
 export const selectedBlock = () => getBlock(state.selectedId);
+export const selectedBlocks = () => state.blocks.filter((b) => state.selected.includes(b.id));
 export function notify(text, kind = 'info') { state.msg = text ? { text, kind } : null; emit('msg'); }
 export function setBusy(busy) { state.busy = busy; emit('busy'); }
 export const effPos = (b) => b.position || state.position;

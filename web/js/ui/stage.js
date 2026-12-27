@@ -1,15 +1,17 @@
 // Canvas: video in cover + sottotitoli, play/pausa, selezione, editing inline.
-import { state, emit, on, getBlock, fmtTime, notify, setBusy, keepsVideoAudio, UNPLACED } from './state.js';
+import { state, emit, on, getBlock, selectedBlocks, fmtTime, notify, setBusy, keepsVideoAudio, UNPLACED } from './state.js';
 import { activeBlocks, bboxOf, drawOverlayOpacity, warmOne } from './render.js';
-import { select, setBlockText, deleteBlock, undo, clearHistory } from './actions.js';
+import { select, setBlockText, deleteSelected, copySelected, pasteAt, undo, clearHistory } from './actions.js';
 import { loadProject, saveNow } from './project.js';
 
 const $ = (s) => document.querySelector(s);
 let canvas, ctx, box, area, empty, inline, video, fileInput, aud;
 let pw = 1280, ph = 720, dirty = true, lastLabel = '';
 let editing = null;   // {id, done}
-let onPlayhead = () => {};
+let onPlayhead = () => {}, onClip = () => {};
 export function setPlayheadCallback(fn) { onPlayhead = fn; }
+/** fn('C' | 'V', quanti): avviso di copia/incolla sulla timeline. */
+export function setClipCallback(fn) { onClip = fn; }
 export const getVideo = () => video;
 export const redraw = () => { dirty = true; };
 export const curTime = () => (video && state.video ? video.currentTime : 0);
@@ -212,13 +214,18 @@ function isTextTarget(t) {
   return t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['button', 'checkbox', 'radio', 'range'].includes(t.type)) || t.tagName === 'SELECT');
 }
 function onKey(e) {
-  if (isTextTarget(e.target) || $('#app').hidden || state.exporting) return;   // scorciatoie solo nell'editor, mai durante l'export
+  if (isTextTarget(e.target) || $('#app').hidden || state.exporting || $('#expDialog').open) return;   // scorciatoie solo nell'editor, mai durante l'export
   if (isRange(e.target) && /^(Arrow|Home|End|Page)/.test(e.key)) return;   // da tastiera muovono lo slider
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && !e.repeat && /^[cv]$/i.test(e.key)) {
+    const k = e.key.toUpperCase(), n = k === 'C' ? copySelected() : pasteAt(curTime());
+    if (n) { e.preventDefault(); onClip(k, n); }
+    return;
+  }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) togglePlay(); }
-  else if (e.key === 'Escape') { if (state.selectedId) select(null); }
-  else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedId) { e.preventDefault(); deleteBlock(state.selectedId); }
+  else if (e.key === 'Escape') { if (state.selected.length) select(null); }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selected.length) { e.preventDefault(); deleteSelected(); }
   else if (e.key === 'ArrowLeft' && state.video) seek(video.currentTime - (e.shiftKey ? 1 : 0.1));
   else if (e.key === 'ArrowRight' && state.video) seek(video.currentTime + (e.shiftKey ? 1 : 0.1));
 }
@@ -294,8 +301,8 @@ function draw() {
   drawCover();
   if (!state.video) return;
   drawOverlayOpacity(ctx, pw, ph, t);
-  const b = getBlock(state.selectedId);
-  if (b && b.templateId && t >= b.start && t < b.end) {
+  const b = selectedBlocks().find((x) => x.templateId && t >= x.start && t < x.end);
+  if (b) {
     const bb = bboxOf(b, pw, ph);
     if (bb) {
       ctx.save(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(2, pw / 640); ctx.setLineDash([pw / 100, pw / 160]);

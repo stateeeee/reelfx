@@ -1,6 +1,7 @@
-// Timeline sotto il canvas: blocchi trascinabili, playhead trascinabile.
-import { state, emit, on, getBlock } from './state.js';
-import { select, updateBlock, setGesture } from './actions.js';
+// Timeline sotto il canvas: blocchi trascinabili, playhead trascinabile (dai secondi), riquadro di selezione (dal resto).
+import { state, emit, on, getBlock, selectedBlocks } from './state.js';
+import { select, selectMany, toggleSelect, updateBlock, setGesture } from './actions.js';
+import { IS_WIN } from './platform.js';
 import { curTime } from './stage.js';
 
 const $ = (s) => document.querySelector(s);
@@ -32,6 +33,19 @@ export function initTimeline() {
   });
   new ResizeObserver(render).observe(tl);
   render();
+}
+let toastTimer = null;
+/** Conferma di ⌘C/⌘V sopra i blocchi interessati, per un paio di secondi. */
+export function clipToast(key, n) {
+  const el = $('#tlToast'), first = track.querySelector('.tlblock.sel');
+  const what = n === 1 ? '1 sottotitolo' : `${n} sottotitoli`, done = key === 'C' ? 'copiat' : 'incollat';
+  el.innerHTML = '<kbd></kbd><span></span>';
+  el.querySelector('kbd').textContent = (IS_WIN ? 'Ctrl+' : '⌘') + key;
+  el.querySelector('span').textContent = `${what} ${done}${n === 1 ? 'o' : 'i'}${key === 'V' ? ' alla testina' : ''}`;
+  el.hidden = false;
+  const box = el.parentElement.getBoundingClientRect(), x = first ? first.getBoundingClientRect().left - box.left : 0;
+  el.style.left = Math.max(0, Math.min(box.width - el.offsetWidth, x)) + 'px';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 2200);
 }
 export function updatePlayhead(t) {
   const D = dur(); head.style.display = D ? '' : 'none';
@@ -81,7 +95,7 @@ export function render() {
   }
   for (const b of state.blocks) {
     const el = document.createElement('div');
-    el.className = 'tlblock' + (b.id === state.selectedId ? ' sel' : '');
+    el.className = 'tlblock' + (state.selected.includes(b.id) ? ' sel' : '');
     el.dataset.id = b.id;
     el.style.left = (b.start / D * 100) + '%';
     el.style.width = Math.max(0.3, (b.end - b.start) / D * 100) + '%';
@@ -93,7 +107,7 @@ export function render() {
 }
 
 function revealSelected() {
-  const b = getBlock(state.selectedId), D = dur(); if (!b || !D) return;
+  const b = selectedBlocks()[0], D = dur(); if (!b || !D) return;
   const W = inner.clientWidth, x0 = b.start / D * W, x1 = b.end / D * W, v0 = scroller.scrollLeft, w = scroller.clientWidth;
   if (x0 < v0 || x1 > v0 + w) scroller.scrollLeft = Math.max(0, x0 - w * 0.1);
 }
@@ -109,6 +123,7 @@ function onDown(e) {
   const el = e.target.closest('.tlblock');
   if (el) {
     const b = getBlock(el.dataset.id); if (!b) return;
+    if (e.shiftKey || e.metaKey || e.ctrlKey) { toggleSelect(b.id); return; }   // aggiunge o toglie dalla selezione
     select(b.id, { seek: true });
     if (state.exporting) return;   // durante l'export si può guardare, non spostare
     const mode = e.target.dataset.h === 'l' ? 'l' : e.target.dataset.h === 'r' ? 'r' : 'move';
@@ -120,10 +135,19 @@ function onDown(e) {
     const nb = (x) => x ? { id: x.id, s0: x.start, e0: x.end } : null;
     setGesture('drag' + e.timeStamp);
     drag = { mode, id: b.id, x0: e.clientX, s0: b.start, e0: b.end, moved: false, link: link ? { id: link.id, s0: link.start, e0: link.end } : null, prev: nb(prev), next: nb(next) };
-  } else {
+  } else if (e.target.closest('#tlRuler')) {
     drag = { mode: 'scrub' };
     emit('seek', timeAt(e.clientX));
-  }
+  } else drag = { mode: 'band', x0: e.clientX, t0: timeAt(e.clientX), had: e.shiftKey ? state.selected : [], moved: false };
+}
+/** Riquadro di selezione: i blocchi toccati tra dove si è premuto e il mouse (con Shift si aggiungono a quelli di prima). */
+function moveBand(e) {
+  const r = scroller.getBoundingClientRect();   // timeline ingrandita: ai bordi scorre
+  if (e.clientX > r.right - 16) scroller.scrollLeft += 14; else if (e.clientX < r.left + 16) scroller.scrollLeft -= 14;
+  const t = timeAt(e.clientX), a = Math.min(drag.t0, t), b = Math.max(drag.t0, t), D = dur(), band = $('#tlBand');
+  band.hidden = false;
+  band.style.left = (a / D * 100) + '%'; band.style.width = ((b - a) / D * 100) + '%';
+  selectMany([...new Set([...drag.had, ...state.blocks.filter((x) => x.start < b && x.end > a).map((x) => x.id)])]);
 }
 function onMove(e) {
   if (!drag) return;
@@ -131,6 +155,7 @@ function onMove(e) {
   const dx = e.clientX - drag.x0;
   if (!drag.moved && Math.abs(dx) < 3) return;
   drag.moved = true;
+  if (drag.mode === 'band') { moveBand(e); return; }
   const D = dur(), dt = dx / track.getBoundingClientRect().width * D;
   const o = neighbours(drag.id);
   const prevEnd = Math.max(0, ...o.filter((x) => x.start < drag.s0 + 1e-6).map((x) => x.end));
@@ -157,5 +182,10 @@ function onMove(e) {
 }
 function onUp(e) {
   if (tl.hasPointerCapture(e.pointerId)) tl.releasePointerCapture(e.pointerId);
+  if (drag?.mode === 'band' && !drag.moved && e.type === 'pointerup') {   // clic semplice: sposta la testina
+    if (state.selected.length > 1) select(null);
+    emit('seek', timeAt(e.clientX));
+  }
+  $('#tlBand').hidden = true;
   drag = null; setGesture(null);
 }

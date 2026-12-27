@@ -380,6 +380,7 @@ class ExportReq(BaseModel):
     width: int
     height: int
     fps: float
+    start: float = 0.0          # solo una parte: secondo del video da cui parte (i frame ricevuti sono solo i suoi)
     duration: float
     videoOpacity: float = 100.0
     audioOffset: float = 0.0    # secondi del video a cui parte la traccia separata, come nell'anteprima
@@ -392,7 +393,7 @@ def export_start(req: ExportReq):
     _check_upload_id(req.id)
     if not (16 <= req.width <= 4096 and 16 <= req.height <= 4096 and req.width % 2 == 0 and req.height % 2 == 0
             and 1 <= req.fps <= 120 and math.isfinite(req.duration) and req.duration > 0 and 0 <= req.videoOpacity <= 100
-            and math.isfinite(req.audioOffset)):
+            and math.isfinite(req.audioOffset) and math.isfinite(req.start) and req.start >= 0):
         raise HTTPException(400, "Parametri export non validi")
     _drop_abandoned_exports()
     _need_space(EXPORTS, EXPORT_FREE)

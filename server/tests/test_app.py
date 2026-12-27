@@ -546,7 +546,7 @@ class ExportFlowTest(ServerCase):
     def test_bad_parameters(self):
         uid = self.uploaded()
         for kw in ({"width": 63}, {"height": 47}, {"fps": 0}, {"duration": 0}, {"width": 8192},
-                   {"videoOpacity": 101}):
+                   {"videoOpacity": 101}, {"start": -1}):
             status, r = self.srv.json("POST", "/api/export/start", self.params(uid, **kw))
             self.assertEqual(status, 400, (kw, r))
         for key in ("duration", "fps"):
