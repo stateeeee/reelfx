@@ -13,6 +13,9 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import ssl
+import urllib.error
+from unittest import mock
 import zipfile
 from pathlib import Path
 
@@ -330,6 +333,36 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.version(), "")
         self.assertEqual(self.run_update(A, "--install-zip", str(self.tmp / "non-esiste.zip")).returncode, 1)
         self.assertTrue((self.root / "server/app.py").exists())
+
+
+class CertificateTest(unittest.TestCase):
+    """Certificato non riconosciuto dal sistema: un secondo tentativo con certifi, sempre con la verifica accesa."""
+
+    def open_with(self, error):
+        spec = importlib.util.spec_from_file_location("update_ssl", Path(__file__).resolve().parent.parent / "update.py")
+        update = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(update)
+        calls = []
+
+        def urlopen(req, timeout=None, context=None):
+            calls.append(context)
+            if context is None:
+                raise urllib.error.URLError(error)
+            return "ok"
+        with mock.patch.object(update.urllib.request, "urlopen", urlopen):
+            return update.open_url("https://example.test", 1), calls
+
+    @unittest.skipUnless(importlib.util.find_spec("certifi"), "serve certifi")
+    def test_second_try_still_verifies(self):
+        res, calls = self.open_with(ssl.SSLCertVerificationError("certificate has expired"))
+        self.assertEqual(res, "ok")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1].verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(calls[1].check_hostname)
+
+    def test_offline_is_not_retried(self):
+        with self.assertRaises(urllib.error.URLError):
+            self.open_with(OSError("offline"))
 
 
 if __name__ == "__main__":

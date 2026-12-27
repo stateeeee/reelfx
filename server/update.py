@@ -19,9 +19,11 @@ import json
 import os
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -156,12 +158,27 @@ class Lock:
 
 
 # ---------------------------------------------------------------- rete
+def open_url(req, timeout: float):
+    """urlopen; se il certificato del sito non torna riprova con l'elenco di certifi (già tra le librerie dell'app):
+    nel magazzino di Windows può esserci un certificato intermedio scaduto, che Python preferisce a quello buono."""
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.URLError as e:
+        if not isinstance(e.reason, ssl.SSLCertVerificationError):
+            raise
+        try:
+            import certifi
+        except ImportError:
+            raise e
+        return urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context(cafile=certifi.where()))
+
+
 def fetch(url: str, total: float, limit: int, headers: dict | None = None) -> bytes:
     """Scarica con un tempo massimo COMPLESSIVO (il timeout di urllib vale per ogni singola lettura)."""
     end = time.monotonic() + total
     req = urllib.request.Request(url, headers={**UA, **(headers or {})})
     out = bytearray()
-    with urllib.request.urlopen(req, timeout=min(15, total)) as r:
+    with open_url(req, min(15, total)) as r:
         read = getattr(r, "read1", r.read)
         while chunk := read(256 * 1024):
             out += chunk
