@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>fx lab</title><body style="background:#111;margin:0"><canvas id="c"></canvas>
+<script type="module">
+import { createFx, drawFx, fxScene, FX } from './js/engine/fx/index.js';
+const c = document.getElementById('c');
+window.FXL = {
+  ids: () => [...FX.keys()], meta: (id) => { const p = FX.get(id); return { name: p.name, dur: p.dur, intro: p.intro, demo: p.demo }; },
+  async fonts(list) { await Promise.all(list.map(async (f) => { const ff = new FontFace(f, `url("/fontsrc/ttf/${encodeURIComponent(f)}.ttf")`); await ff.load(); document.fonts.add(ff); })); await document.fonts.ready; },
+  inst: new Map(),
+  get(id, text, seed, style) { const k = id + '|' + text + '|' + seed; let i = this.inst.get(k); if (!i) { i = createFx(id, text, { seed, style }); this.inst.set(k, i); } return i; },
+  // disegna un fotogramma dentro il riquadro (x,y,w,h) del contesto
+  paint(ctx, id, text, t, D, x, y, w, h, q = 'final', seed = 1, bg = '#000') {
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); if (bg) { ctx.fillStyle = bg; ctx.fillRect(x, y, w, h); }
+    const s = w >= h ? w / 1920 : w / 1080 * 0.5625 * (1080 / 1080);
+    const cv = this.tmp && this.tmp.width === w && this.tmp.height === h ? this.tmp : (this.tmp = new OffscreenCanvas(w, h));
+    const tx = cv.getContext('2d'); tx.setTransform(1, 0, 0, 1, 0, 0); tx.clearRect(0, 0, w, h);
+    const sc = w / 1920; tx.setTransform(sc, 0, 0, sc, 0, h / 2 - 540 * sc);
+    drawFx(tx, this.get(id, text, seed), t, D, q);
+    ctx.drawImage(cv, x, y); ctx.restore();
+  },
+  sheet(rows, times, cw, ch, D) {
+    c.width = cw * times.length + 4 * (times.length - 1); c.height = rows.length * (ch + 4);
+    const x = c.getContext('2d'); x.fillStyle = '#333'; x.fillRect(0, 0, c.width, c.height);
+    rows.forEach((r, j) => times.forEach((t, i) => this.paint(x, r.id, r.text, t, D, i * (cw + 4), j * (ch + 4), cw, ch)));
+    return c.toDataURL('image/png');
+  },
+  one(id, text, t, D, w, h, bg, q) { c.width = w; c.height = h; this.paint(c.getContext('2d'), id, text, t, D, 0, 0, w, h, q || 'final', 1, bg === undefined ? '#000' : bg); return c.toDataURL('image/png'); },
+};
+window.ready = true;
+</script>
