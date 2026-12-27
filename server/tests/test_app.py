@@ -463,8 +463,8 @@ class ExportFlowTest(ServerCase):
     def params(self, uid, **kw):
         return {"id": uid, "width": self.W, "height": self.H, "fps": self.FPS, "duration": self.DUR, **kw}
 
-    def start(self, uid) -> str:
-        status, r = self.srv.json("POST", "/api/export/start", self.params(uid))
+    def start(self, uid, **kw) -> str:
+        status, r = self.srv.json("POST", "/api/export/start", self.params(uid, **kw))
         self.assertEqual(status, 200, r)
         return r["job"]
 
@@ -475,8 +475,8 @@ class ExportFlowTest(ServerCase):
         return self.srv.json("POST", f"/api/export/{jid}/frames", body=body + f"--{b}--\r\n".encode(),
                              headers={"Content-Type": f"multipart/form-data; boundary={b}"})
 
-    def export(self, uid, indexes=None) -> tuple:
-        jid = self.start(uid)
+    def export(self, uid, indexes=None, **kw) -> tuple:
+        jid = self.start(uid, **kw)
         idx = list(range(self.N)) if indexes is None else indexes
         total = 0
         for i in range(0, len(idx), 4):   # a lotti
@@ -513,6 +513,28 @@ class ExportFlowTest(ServerCase):
         self.assertEqual(r["status"], "done", r)
         self.assertEqual(r["result"]["path"], f"Il mio video_reel_{self.W}x{self.H}_2.mp4")
         self.assertEqual(first.read_bytes(), data)
+        self.assertTrue((out / r["result"]["path"]).is_file())
+
+    def test_save_as_keeps_only_a_temporary_copy(self):
+        """Destinazione scelta dall'utente: niente in Movies/ReelFX, la copia si scarica e poi si elimina."""
+        out = self.srv.home / ("Videos" if WIN else "Movies") / "ReelFX"
+        before = sorted(out.glob("*")) if out.exists() else []
+        jid, r = self.export(self.uploaded(), saveAs=True)
+        self.assertEqual(r["status"], "done", r)
+        self.assertIsNone(r["result"]["warning"])
+        copy = self.srv.work / "export" / r["result"]["path"]
+        self.assertTrue(copy.is_file())
+        self.assertEqual(sorted(out.glob("*")) if out.exists() else [], before)
+        status, _, body = self.srv.request("GET", r["result"]["file"])
+        self.assertEqual((status, body), (200, copy.read_bytes()))
+        self.assertEqual(self.srv.json("DELETE", r["result"]["file"])[0], 200)
+        self.assertFalse(copy.exists())
+        self.assertEqual(self.srv.json("GET", r["result"]["file"])[0], 404)
+
+    def test_user_video_is_never_deleted(self):
+        _, r = self.export(self.uploaded())
+        self.assertEqual(self.srv.json("DELETE", r["result"]["file"])[0], 400)
+        out = self.srv.home / ("Videos" if WIN else "Movies") / "ReelFX"
         self.assertTrue((out / r["result"]["path"]).is_file())
 
     def test_missing_frame(self):

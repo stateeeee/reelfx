@@ -383,6 +383,7 @@ class ExportReq(BaseModel):
     duration: float
     videoOpacity: float = 100.0
     audioOffset: float = 0.0    # secondi del video a cui parte la traccia separata, come nell'anteprima
+    saveAs: bool = False        # la destinazione l'ha scelta l'utente: il file lo scrive il browser, qui resta una copia temporanea
     videoAudio: bool = False    # dove la traccia separata non c'è (sigla, coda) resta l'audio del video
 
 
@@ -462,6 +463,20 @@ def export_file(job: str):
     if not p.exists():
         raise HTTPException(404, "Il file esportato è stato spostato o eliminato")
     return FileResponse(p, media_type="video/mp4", filename=p.name)
+
+
+@app.delete("/api/export/{job}/file")
+def export_file_delete(job: str):
+    """Toglie la copia temporanea di un export salvato dal browser (saveAs). Mai i video nella cartella dell'utente."""
+    with JOBS_LOCK:
+        j = JOBS.get(job)
+    if j is None or j["kind"] != "export" or j["status"] != "done":
+        raise HTTPException(404, "File non pronto")
+    p = Path(j["result"]["path"])
+    if p.parent != EXPORTS:
+        raise HTTPException(400, "Il video è già nella cartella dell'utente")
+    p.unlink(missing_ok=True)
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- statico

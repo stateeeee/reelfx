@@ -42,7 +42,7 @@ Chrome di sistema: `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 ## 2. Flusso utente
 
 0. Interfaccia "Liquid Glass" (Syntech Reel) in tre viste, con cronologia del browser (`#config`, `#editor`; Indietro funziona):
-   **Home** (pulsante "Crea Reel") → **Configurazione** (pagina che scorre, struttura dell'HTML di riferimento: Seleziona Canvas 8 formati in 2×4,
+   **Home** (pulsante "Start") → **Configurazione** (pagina che scorre, struttura dell'HTML di riferimento: Seleziona Canvas 8 formati in 2×4,
    Carica Video + Carica Audio (traccia del brano separata, opzionale), Sottotitoli manuale/Auto, Export = riepilogo + Start + stato motore AI) → **Editor**.
    Stile: `web/css/glass.css` = CSS dell'HTML di riferimento senza modifiche; `web/css/app.css` = adattamenti ed editor.
    In ogni vista: Home; nell'editor anche "Configurazione" (indietro), Annulla (⌘Z, blocchi+testo), Rimuovi video, Elimina tutti.
@@ -216,12 +216,13 @@ Variabili per i test: `REELFX_PORT`, `REELFX_WORK`, `REELFX_PY` (Python per Demu
   - Whisper gira sia sulla voce separata sia sul mix. Vince la trascrizione con punteggio (somma delle probabilità) più alto, con preferenza alla voce (x1.15); le parole sicure dell'altra (prob ≥ 0.6) riempiono i buchi ≥ 0.8 s.
   - Filtro anti-allucinazioni (`transcript.clean`): frasi fantasma ("Sottotitoli creati dalla comunità Amara.org", "Grazie per la visione"…), segmenti di silenzio, eco del vocabolario, loop di parole schiacciate, parole oltre la durata. Le rimozioni finiscono in `.work/reelfx.log`.
   - `quality`: `fast` (default) = whisper-large-v3-turbo + htdemucs; `precise` = whisper-large-v3-mlx + htdemucs_ft (~3-4 volte più lenta, ~3 GB al primo uso).
-- `POST /api/export/start {id, width, height, fps, duration, videoOpacity?, audioOffset?, videoAudio?}` → `{job}`; fps e numero di frame da `web/js/layout/frames.js` (`exportFps`, `frameCount`: coprono tutta la durata)
+- `POST /api/export/start {id, width, height, fps, duration, videoOpacity?, audioOffset?, videoAudio?, saveAs?}` → `{job}`; fps e numero di frame da `web/js/layout/frames.js` (`exportFps`, `frameCount`: coprono tutta la durata)
   - Con la traccia separata: `audioOffset` = `offset` di sopra; `videoAudio: true` = dove la canzone non c'è resta l'audio del video (`export.song_filter`, passaggio di 10 ms). Se la canzone copre tutto il video e parte con lui, l'audio AAC si copia com'è.
 - `POST /api/export/{job}/frames` (multipart: più file `f_<indice>.png`, overlay trasparenti a risoluzione di output)
 - `POST /api/export/{job}/finish?frames=<n>` → `{job}`; se manca anche un solo frame l'export fallisce invece di spostare i sottotitoli (ffmpeg: video sorgente scalato/ritagliato in *cover* + overlay PNG + audio originale → scala lanczos, opacità video (`videoOpacity` 0-100, su nero) e overlay in RGB, H.264 High CRF 4 preset slow, yuv420p BT.709, audio AAC copiato (altrimenti AAC 320k), +faststart)
   - Colori: HDR (HLG/PQ) → SDR con la stessa curva dell'anteprima di Chrome (`write_hdr_lut`, LUT 3D); HD senza matrice dichiarata → BT.709, come il browser; pixel non quadrati allargati prima del *cover*.
   - ffmpeg fermo da 10 minuti si considera bloccato. Annullare o chiudere l'app elimina i frame.
+- Destinazione: al clic su Export `pickTarget()` (`ui/export.js`) apre "Salva con nome" con `showSaveFilePicker` (serve il clic: va chiamato subito) e manda `saveAs: true`: l'MP4 resta in `.work/export/`, il browser lo copia nel file scelto e lo elimina con `DELETE /api/export/{job}/file` (400 se il video è nella cartella dell'utente). Finestra chiusa = nessun export; annullato o fallito = il file vuoto creato da Chrome viene tolto; scrittura fallita = copia scaricabile. Senza `showSaveFilePicker` (Safari, Firefox) `saveAs: false`: salva il server, come sotto.
 - result dell'export = `{file, path: nome del file, folder: cartella mostrata, warning}`. Salva in `~/Movies/ReelFX/` (Windows `Video\ReelFX`) senza sovrascrivere (`_2`, `_3`…); se la cartella non è scrivibile il file resta scaricabile e `warning` lo spiega.
 - `GET /api/export/{job}/file` → MP4
 
@@ -266,5 +267,5 @@ Blocco nello stato UI: `{ id, text, start, end, templateId, position: null|"top"
 
 - Nessuna dipendenza da CDN o internet nel browser. Niente framework JS. ES modules.
 - Testo UI in italiano.
-- Non toccare file fuori da `reel-app/` (eccezione: `~/Movies/ReelFX/` per gli export).
+- Non toccare file fuori da `reel-app/` (eccezione: `~/Movies/ReelFX/` o il file scelto dall'utente per gli export).
 - Non modificare i progetti di After Effects.

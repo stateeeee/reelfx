@@ -49,7 +49,7 @@ before(async () => {
 after(async () => { await browser?.close(); await stopServer(); fs.rmSync(TMP, { recursive: true, force: true }); });
 
 /** Apre l'app in un profilo nuovo. s(fn, arg) = valuta fn nella pagina. */
-async function open(t, { hash = '#config', allow = [] } = {}) {
+async function open(t, { hash = '#config', allow = [], picker = true } = {}) {
   allow.push(/willReadFrequently/);   // consiglio di Chrome sulle prestazioni, non un errore
   const ctx = await browser.newContext({ viewport: { width: 1500, height: 900 } });
   // senza scheda video le sfocature "vetro" da sole occupano tutta la CPU: qui non si guarda l'aspetto
@@ -57,7 +57,28 @@ async function open(t, { hash = '#config', allow = [] } = {}) {
     const res = await r.fetch();
     await r.fulfill({ response: res, body: await res.text() + '\n*,*::before,*::after{backdrop-filter:none!important;filter:none!important;animation:none!important;transition:none!important}' });
   });
+  // la finestra "Salva con nome" è del sistema e qui non si può usare: il file scelto sta nella memoria privata del browser
+  await ctx.addInitScript((on) => {
+    window.__picks = [];
+    if (!on) { delete window.showSaveFilePicker; return; }
+    window.showSaveFilePicker = async (o) => {
+      window.__picks.push(o);
+      if (window.__pickCancel) throw new DOMException('chiusa', 'AbortError');
+      const h = await (await navigator.storage.getDirectory()).getFileHandle(o.suggestedName, { create: true });
+      if (window.__pickBroken) h.createWritable = async () => { throw new DOMException('disco scollegato', 'NotFoundError'); };
+      return h;
+    };
+  }, picker);
   const p = await ctx.newPage(), errors = [];
+  /** File salvati con "Salva con nome": {nome: contenuto}. */
+  p.saved = async () => Object.fromEntries((await p.evaluate(async () => {
+    const out = [];
+    for await (const [n, h] of (await navigator.storage.getDirectory()).entries()) {
+      const u = new FileReader(); u.readAsDataURL(await h.getFile()); await new Promise((r) => { u.onload = r; });
+      out.push([n, u.result.split(',')[1] || '']);
+    }
+    return out;
+  })).map(([n, b]) => [n, Buffer.from(b, 'base64')]));
   p.on('console', (m) => { if (['error', 'warning'].includes(m.type())) errors.push(m.text()); });
   p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   t.after(async () => { await ctx.close(); });
@@ -273,20 +294,59 @@ test('export: file salvato, modifiche bloccate durante, Annulla pulisce il serve
   assert.match(await p.msg(), /Export in corso/);
   assert.equal((await p.blocks())[0]?.id, id);
   await p.until('!s.exporting', 90000);
-  assert.match(await p.textContent('#expStatus'), /Export completato \(\d+ frame\)\. Salvato in (~\/Movies\/|Video\\)ReelFX come export_reel_320x568\.mp4/);
-  const out = path.join(OUT, 'export_reel_320x568.mp4');
+  assert.match(await p.textContent('#expStatus'), /Export completato \(\d+ frame\)\. Salvato come export_reel_320x568\.mp4 nella cartella che hai scelto/);
+  const saved = await p.saved(), out = file('salvato.mp4');
+  assert.deepEqual(Object.keys(saved), ['export_reel_320x568.mp4']);
+  fs.writeFileSync(out, saved['export_reel_320x568.mp4']);
+  await sleep(300);
+  assert.deepEqual(fs.readdirSync(path.join(WORK, 'export')), [], 'copia rimasta sul server');
+  assert.ok(await p.isHidden('#expLink'));
   const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,width,height,nb_frames', '-of', 'json', out]));
   assert.deepEqual(probe.streams.map((s) => s.codec_name).sort(), ['aac', 'h264']);
   assert.equal(probe.streams.find((s) => s.width).nb_frames, '48');
-  // annullato
+  // finestra "Salva con nome" chiusa: non succede niente
+  await p.evaluate(() => { window.__pickCancel = true; });
+  await p.click('#btnExport');
+  await p.until('!s.exporting');
+  assert.match(await p.textContent('#expStatus'), /Export completato/);
+  assert.equal((await p.evaluate(() => window.__picks)).length, 2);
+  // annullato: niente file vuoto nella cartella scelta
+  await p.evaluate(() => { window.__pickCancel = false; document.querySelector('#expStatus').textContent = ''; });
+  await p.evaluate(async () => { await (await navigator.storage.getDirectory()).removeEntry('export_reel_320x568.mp4'); });
   await p.click('#btnExport');
   await p.waitForSelector('#btnCancel:not([hidden])');
   await p.click('#btnCancel');
   await p.until('!s.exporting');
   assert.equal(await p.textContent('#expStatus'), 'Export annullato.');
   await sleep(500);
-  assert.deepEqual(fs.readdirSync(OUT), ['export_reel_320x568.mp4']);
+  assert.deepEqual(await p.saved(), {});
   assert.deepEqual(fs.readdirSync(path.join(WORK, 'export')), [], 'frame rimasti sul server');
+  p.clean();
+});
+
+test('export: cartella scelta non scrivibile, il video resta scaricabile', async (t) => {
+  const p = await open(t);
+  await p.click('[data-aspect=custom]');
+  await p.make(clip('disco.webm', { d: 1 }), 'salvami lo stesso');
+  await p.evaluate(() => { window.__pickBroken = true; });
+  await p.click('#btnExport');
+  await p.until('!s.exporting', 60000);
+  assert.match(await p.textContent('#expStatus'), /Non riesco a salvare disco_reel_320x568\.mp4 dove hai scelto .*: scarica il video/);
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#expLink')]);
+  assert.equal(dl.suggestedFilename(), 'disco_reel_320x568.mp4');
+  assert.ok(fs.statSync(await dl.path()).size > 1000);
+  assert.deepEqual(await p.saved(), {});
+  p.clean();
+});
+
+test('export senza "Salva con nome" (Safari, Firefox): va in Movies/ReelFX', async (t) => {
+  const p = await open(t, { picker: false });
+  await p.click('[data-aspect=custom]');
+  await p.make(clip('altrove.webm', { d: 1 }), 'cartella di sempre');
+  await p.click('#btnExport');
+  await p.until('!s.exporting', 60000);
+  assert.match(await p.textContent('#expStatus'), /Salvato in (~\/Movies\/|Video\\)ReelFX come altrove_reel_320x568\.mp4/);
+  assert.ok(fs.statSync(path.join(OUT, 'altrove_reel_320x568.mp4')).size > 1000);
   p.clean();
 });
 

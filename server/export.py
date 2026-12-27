@@ -202,17 +202,20 @@ def _encode(cmd: list, folder: Path, total: float, progress) -> None:
         raise RuntimeError("codifica non riuscita (ffmpeg): " + (msg.splitlines() or ["errore sconosciuto"])[-1][-300:])
 
 
+def _free(folder: Path, name: str) -> Path:
+    """Primo nome libero nella cartella: nome.mp4, nome_2.mp4, …"""
+    out, k = folder / f"{name}.mp4", 2
+    while out.exists():
+        out, k = folder / f"{name}_{k}.mp4", k + 1
+    return out
+
+
 def _publish(tmp: Path, name: str) -> tuple[Path, str, str | None]:
     """Sposta l'MP4 finito nella cartella dei video, senza sovrascrivere quelli già esportati. Se la cartella non è
     scrivibile il lavoro non si perde: resta scaricabile dall'app. Ritorna (percorso, cartella mostrata, avviso)."""
-    def free(folder: Path) -> Path:
-        out, k = folder / f"{name}.mp4", 2
-        while out.exists():
-            out, k = folder / f"{name}_{k}.mp4", k + 1
-        return out
     try:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
-        out = free(OUT_DIR)
+        out = _free(OUT_DIR, name)
         try:
             os.replace(tmp, out)
         except OSError:   # cartella su un altro disco: copia completa, poi rinomina
@@ -225,7 +228,7 @@ def _publish(tmp: Path, name: str) -> tuple[Path, str, str | None]:
         return out, common.OUT_LABEL, None
     except OSError as e:
         log(f"Impossibile salvare in {OUT_DIR}: {e}")
-        out = free(EXPORTS)
+        out = _free(EXPORTS, name)
         os.replace(tmp, out)
         return out, "", f"Non riesco a salvare in {common.OUT_LABEL} ({common.explain(e)}): scarica il video con il pulsante qui sotto."
 
@@ -253,6 +256,11 @@ def _run_export(job: str, params: dict, orig_name: str, progress, expected: int 
     _encode(cmd, folder, max(1.0, dur * fps), progress)
     if not tmp.exists():
         raise RuntimeError("codifica non riuscita (ffmpeg): file non creato")
-    out, label, warning = _publish(tmp, f"{safe_name(Path(orig_name).stem)}_reel_{W}x{H}")
+    name = f"{safe_name(Path(orig_name).stem)}_reel_{W}x{H}"
+    if params.get("saveAs"):   # lo salva il browser dove ha scelto l'utente, poi elimina questa copia
+        out, label, warning = _free(EXPORTS, name), "", None
+        os.replace(tmp, out)
+    else:
+        out, label, warning = _publish(tmp, name)
     progress("Fatto", 1.0)
     return {"path": str(out), "folder": label, "warning": warning}

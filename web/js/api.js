@@ -78,3 +78,4 @@ export function exportFrames(job, files) {
 }
 export const exportFinish = (job, frames) => post(`/api/export/${job}/finish?frames=${frames}`);
 export const exportFileUrl = (job) => `/api/export/${job}/file`;
+export const deleteExportFile = (job) => call(`/api/export/${job}/file`, { method: 'DELETE' });

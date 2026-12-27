@@ -2,7 +2,7 @@
 import { deps } from './deps.js';
 import { state, on, emit, selectedBlock, effScale, effOffX, effOffY } from './state.js';
 import * as A from './actions.js';
-import { runExport, cancelExport } from './export.js';
+import { runExport, cancelExport, pickTarget } from './export.js';
 import { checkServer, retryServer } from './upload.js';
 import { openPreview } from './preview.js';
 
@@ -106,11 +106,14 @@ async function doExport() {
   if (state.exporting || state.busy) return;
   state.exporting = true; emit('busy');
   const prog = $('#expProg'), st = $('#expStatus'), link = $('#expLink');
-  link.hidden = true; prog.hidden = false; prog.value = 0; st.textContent = 'Avvio…';
+  let target;
+  try { target = await pickTarget(); }   // dove salvarlo: si chiede subito, poi l'export va avanti da solo
+  catch (_) { state.exporting = false; emit('busy'); return; }   // finestra chiusa: come se non avesse premuto Export
   try {
-    const r = await runExport((label, p) => { st.textContent = `${label} ${Math.round(p * 100)}%`; prog.value = p; });
-    st.textContent = `Export completato (${r.frames} frame). ` + (r.warning || `Salvato in ${r.folder} come ${r.name}`);
-    link.href = r.url; link.download = r.name; link.textContent = 'Scarica una copia'; link.hidden = false;
+    link.hidden = true; prog.hidden = false; prog.value = 0; st.textContent = 'Avvio…';
+    const r = await runExport((label, p) => { st.textContent = `${label} ${Math.round(p * 100)}%`; prog.value = p; }, target);
+    st.textContent = `Export completato (${r.frames} frame). ` + (r.warning || (target ? `Salvato come ${r.name} nella cartella che hai scelto.` : `Salvato in ${r.folder} come ${r.name}`));
+    if (r.url) { link.href = r.url; link.download = r.name; link.textContent = r.warning ? 'Scarica il video' : 'Scarica una copia'; link.hidden = false; }
   } catch (e) {
     st.textContent = e.code === 'cancelled' ? 'Export annullato.' : 'Export fallito: ' + e.message; prog.hidden = true;
     if (e instanceof TypeError) checkServer();

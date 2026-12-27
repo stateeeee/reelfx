@@ -39,7 +39,7 @@ I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenz
 ## Uso
 1. Doppio clic su **ReelFX.app** (trascinala nel Dock per averla sempre a portata di mano): avvia da sola il motore AI (Demucs + Whisper) e apre ReelFX nella sua finestra. Per chiudere: ⌘Q (si ferma anche il motore). **Funziona senza internet**: Demucs e Whisper girano sul Mac, internet serve solo all'installazione per scaricarli.
    In alternativa: **Avvia ReelFX.command** (apre `http://127.0.0.1:8765` nel browser; chiudi la finestra del terminale per fermare il server).
-2. Premi **Crea Reel**. Nella pagina di configurazione (scorri verso il basso) scegli il formato, trascina o scegli il video, scrivi il testo (o scegli Ai Analysis) e premi **Start**: si apre l'editor.
+2. Premi **Start**. Nella pagina di configurazione (scorri verso il basso) scegli il formato, trascina o scegli il video, scrivi il testo (o scegli Ai Analysis) e premi **Start**: si apre l'editor.
    Mentre Ai Analysis / Start o l'export sono in corso puoi premere **Annulla**: l'analisi annullata lascia i sottotitoli com'erano, l'export annullato cancella il lavoro a metà.
    Puoi sempre tornare indietro (pulsante "Configurazione" o Indietro del browser), alla Home, rimuovere il video, eliminare i sottotitoli e annullare (⌘Z).
 3. **Ai Analysis**: separa la voce, trascrive e crea subito i sottotitoli (30 s di audio = ~2 min su CPU). Oppure scrivi tu il testo (le virgole separano i blocchi) e premi **Start**: i blocchi vengono allineati all'audio (parole sbagliate tollerate); puoi incollare anche il testo della canzone intera: vengono usate solo le frasi cantate nel video. Se il testo non assomiglia a ciò che Whisper sente, i blocchi vengono distribuiti dove c'è voce, con un avviso. Se l'analisi non riesce, un errore avvisa che i sottotitoli **non** sono a tempo.
@@ -47,7 +47,7 @@ I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenz
    **Precisione trascrizione** (in Configurazione): scegli **Veloce** (default) o **Precisa** (~3-4 volte più lenta, scarica ~3 GB al primo uso). In **Parole ricorrenti** scrivi nome dell'artista, featuring e slang: Whisper li riconosce meglio.
    Quando correggi una parola sul canvas, ReelFX la ricorda e la applica da sola alle analisi successive (le correzioni si azzerano con **Azzera**).
    Clic sul canvas = seleziona, doppio clic = modifica il testo, trascina i blocchi nella timeline (corpo = sposta, bordi = inizio/fine).
-4. **Export .mp4**: il file viene salvato in `~/Movies/ReelFX/` (su Windows `Video\ReelFX`), senza sovrascrivere quelli vecchi (viene aggiunto un numero); se la cartella non è scrivibile puoi scaricarlo dall'app (H.264 High visivamente lossless, CRF 4; audio AAC copiato o AAC 320k).
+4. **Export .mp4**: scegli cartella e nome del file, poi l'export parte; se alla fine la cartella non è scrivibile puoi scaricarlo dall'app. In un browser senza "Salva con nome" (Safari, Firefox) va in `~/Movies/ReelFX/`, senza sovrascrivere quelli vecchi (H.264 High visivamente lossless, CRF 4; audio AAC copiato o AAC 320k).
 
 ## Note
 - Dati temporanei e cache in `.work/` (cancellabile), che resta piccola: la copia del video usata dal motore viene cancellata quando carichi un altro video e a ogni avvio; le trascrizioni (per video+lingua) restano solo per il video caricato.
