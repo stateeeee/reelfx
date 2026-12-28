@@ -1,6 +1,6 @@
 #!/bin/bash
 # Apre la versione di prova (branch qui sotto) senza toccare ReelFX installato: file in ~/ReelFX-prova, porta e progetti
-# separati. Usa Python e modelli già installati, quindi scarica solo i file dell'app (circa 40 MB). Mac:
+# separati. Usa Python e modelli già installati, quindi scarica solo i file dell'app (circa 20 MB). Mac:
 #
 #   curl -fsSL https://raw.githubusercontent.com/stateeeee/reelfx/claude/tender-cori-titkqh/prova.sh | bash
 #
