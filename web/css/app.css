@@ -286,3 +286,49 @@ progress { height: 8px; accent-color: #fff; }
 .ig-actions > span { display: flex; gap: calc(16 * var(--u)); }
 .ig-likes, .ig-phone.feed .ig-cap, .ig-mut { padding: 0 calc(12 * var(--u)) calc(4 * var(--u)); }
 .ig-mut { color: #a8a8a8; } .ig-mut.small { font-size: calc(11 * var(--u)); }
+
+/* ---------- 59 preset: la griglia scorre nel suo riquadro, così gli altri comandi restano a portata di mano ---------- */
+#grid .card { aspect-ratio: 4/3; }
+#grid .card b { padding: 4px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#grid { max-height: 322px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 6px 2px 2px; margin: -2px -8px -2px -2px; scrollbar-gutter: stable; }
+#grid::-webkit-scrollbar { width: 8px; }
+#grid::-webkit-scrollbar-thumb { background: rgba(255,255,255,.3); border: 2px solid transparent; background-clip: content-box; }
+
+/* ---------- Font e colori ---------- */
+.look-scope { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 12px; margin-bottom: 8px; border-radius: 10px; background: rgba(255,255,255,.06); font-size: 12.5px; }
+#lookWho { font-weight: 700; flex: none; }
+#lookWhat { color: var(--fg2); }
+#lookHint { margin: 10px 0 2px; font-size: 12px; line-height: 1.45; }
+#lookSec { scroll-margin: 8px 0 92px; }
+#lookSec.letters .look-scope { background: rgba(46,124,255,.26); }
+#lookSec.letters #lookWhat { color: #dbe8ff; }
+#lookClear { width: 26px; height: 26px; margin: -4px -6px -4px 0; border-radius: 8px; font-size: 18px; line-height: 1; color: var(--fg); }
+#lookClear:hover { background: rgba(255,255,255,.16); }
+#segLook { margin-bottom: 12px; }
+#segLook button { font-size: 12.5px; padding: 7px 6px; }
+.look-row { display: grid; grid-template-columns: 152px minmax(0, 1fr); gap: 16px; }
+.look-col { display: flex; flex-direction: column; gap: 12px; }
+#wheel { --dark: 0; position: relative; width: 152px; height: 152px; border-radius: 50%; cursor: crosshair; touch-action: none;
+  background: radial-gradient(circle closest-side, #fff, rgba(255,255,255,0)), conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.22), 0 10px 26px rgba(0,0,0,.45); }
+#wheel::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #000; opacity: var(--dark); pointer-events: none; }
+#wheelDot { position: absolute; z-index: 1; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 2.5px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.55), 0 2px 8px rgba(0,0,0,.6); pointer-events: none; }
+#lookVal { --full: #fff; appearance: none; -webkit-appearance: none; width: 100%; height: 12px; margin: 4px 0; border-radius: 12px; background: linear-gradient(90deg, #000, var(--full)); box-shadow: 0 0 0 1px rgba(255,255,255,.2); cursor: pointer; }
+#lookVal::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.4), 0 2px 8px rgba(0,0,0,.6); }
+.look-hex { display: flex; align-items: center; gap: 8px; }
+#lookChip { width: 30px; height: 30px; border-radius: 9px; flex: none; border: 1px solid rgba(255,255,255,.3); }
+#lookChip.orig, .sw.orig { background: linear-gradient(135deg, #fff 0 49%, #ff1a1a 51% 100%); }
+#lookHex { font-family: var(--font-mono); font-size: 12.5px; padding: 6px 9px; }
+#fontList { height: 238px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border-radius: 12px; background: var(--track); border: 1px solid var(--border-sub); }
+#fontList::-webkit-scrollbar { width: 8px; }
+#fontList::-webkit-scrollbar-thumb { background: rgba(255,255,255,.3); border: 2px solid transparent; background-clip: content-box; }
+.font-row { display: block; width: 100%; height: 37px; padding: 0 10px; border-radius: 8px; text-align: left; font-size: 18px; line-height: 37px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg); transition: background-color 120ms ease; }
+.font-row.orig { font-size: 13px; font-weight: 600; color: var(--fg2); }
+.font-row[data-id^="Akira"] { font-size: 13px; }
+.font-row:hover { background: rgba(255,255,255,.1); }
+.font-row.on { background: var(--act-bg); color: var(--act-fg); }
+#swatches { display: flex; justify-content: space-between; margin: 14px 0 4px; }
+.sw { width: 28px; height: 28px; border-radius: 50%; background: var(--c); border: 1px solid rgba(255,255,255,.28); transition: transform 140ms var(--ease); }
+.sw:hover { transform: scale(1.12); }
+.sw.on { box-shadow: 0 0 0 2px #14161c, 0 0 0 4px #fff; }
+#stage { cursor: crosshair; }

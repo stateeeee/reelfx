@@ -1,13 +1,14 @@
-// Tutti i preset dell'app: Helvetica (1), i 22 del plugin (2-23, motore AE-lite) e i nuovi (24-50, fx/).
+// Tutti i preset dell'app: Helvetica (1), i 22 del plugin (2-23, motore AE-lite) e i nuovi (24-59, fx/).
 // Stessa interfaccia di index.js, più lo stile per lettera ("Font e colori") e i riquadri delle lettere per selezionarle.
 import * as ae from './index.js';
 import { splitChars, runAt } from './text.js';
-import { createFx, drawFx, fxLetters, fxRest, fxScene, FX } from './fx/index.js';
+import { createFx, drawFx, fxLetters, fxRest, fxScene, fxFit, FX } from './fx/index.js';
 import { hex } from './fx/kit.js';
 import { FX_FONTS, SUB_FONTS } from './fonts.js';
 
 const NEW = ['slam', 'cromo', 'gotico', 'taglio', 'fuoco', 'tunnel', 'catena', 'raggi', 'ritagli', 'fulmine', 'ghiaccio', 'scorre', 'paparazzi', 'colata',
-  'elastico', 'neon', 'cassa808', 'spray', 'doppio', 'polvere', 'scia', 'slot', 'vhs', 'fumo', 'filo', 'karaoke', 'parola'];
+  'elastico', 'neon', 'cassa808', 'spray', 'doppio', 'polvere', 'scia', 'slot', 'vhs', 'fumo', 'filo', 'karaoke', 'parola',
+  'blocco', 'nastro', 'sirena', 'frequenze', 'esplosione', 'eco', 'termico', 'brucia', 'cerchiato'];
 
 export async function loadEngine(base = './') {
   await ae.loadEngine(base);
@@ -19,8 +20,8 @@ export async function loadEngine(base = './') {
   }));
 }
 export function getTemplates() {
-  const fx = (id, n) => { const p = FX.get(id); return { id, n, name: p.name, preview: `templates/previews/fx/${id}.gif`, slotCount: 1, duration: p.dur, accent: !p.flat }; };   // accent = ha una parte colorata
-  return [fx('helvetica', 1), ...ae.getTemplates().map((t) => { const n = 1 + parseInt(t.id.slice(3), 10); return { ...t, n, name: 'Preset ' + n, accent: ae.getTemplateData(t.id).layers.some(hotLayer) }; }), ...NEW.map((id, i) => fx(id, 24 + i))];
+  const fx = (id, n) => { const p = FX.get(id); return { id, n, name: p.name, plain: !!p.plain, preview: `templates/previews/fx/${id}.gif`, slotCount: 1, duration: p.dur, accent: !p.flat }; };   // accent = ha una parte colorata
+  return [fx('helvetica', 1), ...ae.getTemplates().map((t) => { const n = 1 + parseInt(t.id.slice(3), 10); return { ...t, n, name: '', accent: ae.getTemplateData(t.id).layers.some(hotLayer) }; }), ...NEW.map((id, i) => fx(id, 24 + i))];
 }
 const vivid = (f) => !!f && Math.max(...f) - Math.min(...f) > 0.15;
 // livello con lettere colorate (riempimento, singole lettere o sfumatura): è la "parte colorata" dei template
@@ -64,9 +65,9 @@ export function releaseImages(inst) { if (!inst.fx) ae.releaseImages(inst); }
 
 export function computePlacement(inst, fw, fh, position = 'center', align = 'center') {
   if (!inst.fx) return ae.computePlacement(inst, fw, fh, position, align);
-  // stesse regole dei template: comp larga 1920 px, mai oltre il 90% del fotogramma
+  // stesse regole dei template (comp larga 1920 px, mai oltre il 90% del fotogramma) e stessa grandezza delle lettere
   const [x0, y0, x1, y1] = fxScene(inst.fx).box, gx0 = x0 + 960, gx1 = x1 + 960, gy0 = y0 + 540, gy1 = y1 + 540, bw = x1 - x0, bh = y1 - y0;
-  let s = (fw / 1920) * (fh > fw ? 1.32 : 1);   // in verticale i preset nuovi sono un terzo più grandi dei template (pensati per il 16:9)
+  let s = (fw / 1920) * fxFit(inst.fx);
   if (bw * s > 0.9 * fw) s = (0.9 * fw) / bw;
   if (bh * s > 0.9 * fh) s = Math.min(s, (0.9 * fh) / bh);
   const tx = align === 'left' ? 0.06 * fw - gx0 * s : align === 'right' ? 0.94 * fw - gx1 * s : fw / 2 - 960 * s;

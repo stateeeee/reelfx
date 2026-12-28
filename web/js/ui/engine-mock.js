@@ -1,6 +1,6 @@
 // Motore finto con la stessa API pubblica di engine/index.js (SPEC §5). Solo per sviluppo UI (?mock=1).
 const TPL = Array.from({ length: 22 }, (_, i) => ({
-  id: 'txt' + (i + 1), name: 'TXT ' + (i + 1), preview: `templates/previews/lyrics${i + 1}.gif`,
+  id: 'txt' + (i + 1), n: i + 1, name: '', preview: `templates/previews/lyrics${i + 1}.gif`,
   slotCount: 1 + (i % 3), duration: 3.5,
 }));
 const COLORS = ['#ffffff', '#ffe14a', '#ff5e8a', '#6df0ff', '#9dff7a'];
@@ -11,6 +11,7 @@ export function createInstance(templateId, pieces, { seed = 1 } = {}) {
   const tpl = TPL.find((t) => t.id === templateId) || TPL[0];
   return { templateId: tpl.id, tpl, pieces: pieces.slice(), seed };
 }
+export const letters = () => [];
 export function setInstanceText(inst, pieces) { inst.pieces = pieces.slice(); }
 export function instanceTimes(inst, tb, D) { return { kt: Math.min(tb, inst.tpl.duration), et: tb }; }
 

@@ -1,6 +1,6 @@
 // Istanze del motore per blocco (cache) e disegno dell'overlay sottotitoli.
 import { deps } from './deps.js';
-import { state, effPos, effAlign, effScale, effOffX, effOffY, scaleFactor } from './state.js';
+import { state, effPos, effAlign, effScale, effOffX, effOffY, scaleFactor, lookOf } from './state.js';
 
 const cache = new Map();   // blockId -> {key, inst, pl:Map}
 let slotCounts = null;
@@ -23,11 +23,11 @@ function releaseIdle(active) {
   for (const [id, inst] of holding) if (!active.some((b) => b.id === id)) { deps.engine.releaseImages?.(inst); holding.delete(id); }
 }
 export function getEntry(b) {
-  const key = b.templateId + '|' + b.text;
+  const look = lookOf(b), key = b.templateId + '|' + b.text + '|' + (look ? look.key : '');
   let e = cache.get(b.id);
   if (!e || e.key !== key) {
     const pieces = deps.layout.splitPieces(b.text, slotCount(b.templateId));
-    e = { key, inst: deps.engine.createInstance(b.templateId, pieces, { seed: b.seed }), pl: new Map() };
+    e = { key, inst: deps.engine.createInstance(b.templateId, pieces, { seed: b.seed, text: b.text, look }), pl: new Map() };
     cache.set(b.id, e);
     if (cache.size > state.blocks.length + 20) prune();
   }
@@ -76,7 +76,7 @@ export function drawOverlay(ctx, fw, fh, t, quality = 'preview') {
       const e = getEntry(b), pl = placementOf(b, fw, fh);
       holding.set(b.id, e.inst);
       ctx.save();
-      deps.engine.drawInstance(ctx, e.inst, t - b.start, b.end - b.start, pl, { quality });
+      deps.engine.drawInstance(ctx, e.inst, poseTime(b, t), b.end - b.start, pl, { quality });
       ctx.restore();
     };
     if (quality !== 'final') { safe(b, draw); continue; }
@@ -96,6 +96,10 @@ export function drawOverlayOpacity(ctx, fw, fh, t, quality = 'preview') {
   drawOverlay(lc, fw, fh, t, quality);
   ctx.save(); ctx.globalAlpha = a; ctx.drawImage(layer, 0, 0); ctx.restore();
 }
+/** Mentre si scelgono le lettere (video fermo) il blocco resta nella posa finale: ci sono tutte e sono ferme. */
+export const poseTime = (b, t) => (state.posing === b.id && deps.engine.restTime ? Math.max(t - b.start, deps.engine.restTime(getEntry(b).inst, b.end - b.start, t - b.start)) : t - b.start);
+/** Riquadri delle lettere di un blocco al secondo t: [{si, pts: 4 punti in pixel del fotogramma}] */
+export const lettersOf = (b, fw, fh, t) => safe(b, () => deps.engine.letters(getEntry(b).inst, poseTime(b, t), b.end - b.start, placementOf(b, fw, fh))) || [];
 export function bboxOf(b, fw, fh) {
   return safe(b, () => placementOf(b, fw, fh).bbox);
 }
@@ -106,7 +110,7 @@ export function bboxOf(b, fw, fh) {
 export function warmOne(t, fw, fh, horizon = Infinity) {
   for (const b of state.blocks) {
     if (!b.templateId || b.end <= t || b.start > t + horizon) continue;
-    const key = [b.id, b.templateId, b.text, effPos(b), effAlign(b), effScale(b), fw, fh].join('|');
+    const key = [b.id, b.templateId, b.text, effPos(b), effAlign(b), effScale(b), fw, fh, lookOf(b)?.key].join('|');
     if (warmed.has(key)) continue;
     warmed.add(key);
     if (!warmCv || warmCv.width !== fw || warmCv.height !== fh) warmCv = new OffscreenCanvas(fw, fh);

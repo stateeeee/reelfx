@@ -1,4 +1,4 @@
-# Font usati dalla copia di prova
+# Font dei preset nuovi e di "Font e colori"
 
 Tutti liberi e ridistribuibili; licenza e copyright letti dal file di ogni font.
 
@@ -36,9 +36,7 @@ Tutti liberi e ridistribuibili; licenza e copyright letti dal file di ogni font.
 | `Rubik800.ttf` | Rubik | SIL OFL 1.1 | Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik) |
 | `SairaXC900.ttf` | Saira ExtraCondensed Black | SIL OFL 1.1 | Copyright 2016 The Saira Project Authors (omnibus.type@gmail.com), with reserved font name "Saira". |
 | `Sedgwick.ttf` | Sedgwick Ave Display | SIL OFL 1.1 | Copyright 2017 The Sedgwick Ave Project Authors (https://github.com/googlefonts/sedgwickave) |
-| `Silkscreen700.ttf` | Silkscreen | SIL OFL 1.1 | Copyright 2001 The Silkscreen Project Authors (https://github.com/googlefonts/silkscreen) |
 | `SofiaXC900.ttf` | Sofia Sans Extra Condensed | SIL OFL 1.1 | Copyright 2019 The Sofia Sans Project Authors (https://github.com/lettersoup/Sofia-Sans) |
-| `SpaceMono700.ttf` | Space Mono | SIL OFL 1.1 | Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono) |
 | `SpecialElite.ttf` | Special Elite | Apache 2.0 | Copyright (c) 2010 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved. Available under the Ap |
 | `Syne800.ttf` | Syne | SIL OFL 1.1 | Copyright 2019 The Syne Project Authors (https://gitlab.com/bonjour-monde/fonderie/syne-typeface) |
 | `TeXGyreHerosBold.ttf` | TeX Gyre Heros | GUST Font License | Copyright 2006, 2009 for TeX Gyre extensions by B. Jackowski and J.M. Nowacki (on behalf of TeX users groups). |
@@ -46,5 +44,4 @@ Tutti liberi e ridistribuibili; licenza e copyright letti dal file di ogni font.
 | `TiltNeon.ttf` | Tilt Neon | SIL OFL 1.1 | Copyright 2019 The Tilt Project Authors (https://github.com/googlefonts/Tilt-Fonts) |
 | `TinosBI.ttf` | Tinos | SIL OFL 1.1 | Copyright 2026 The Tinos Project Authors (https://github.com/googlefonts/tinos) |
 | `TitanOne.ttf` | Titan One | SIL OFL 1.1 | Copyright (c) 2011 Rodrigo Fuenzalida (hello@rfuenzalida.com), with Reserved Font Name "Titan One" |
-| `Unbounded900.ttf` | Unbounded | SIL OFL 1.1 | Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded) |
 | `UnifrakturCook.ttf` | UnifrakturCook | SIL OFL 1.1 | Copyright (c) 2010 j. 'mach' wust with Reserved Font Name UnifrakturCook. Copyright (c) 2009 Peter Wiegel.  Th |

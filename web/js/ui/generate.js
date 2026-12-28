@@ -71,7 +71,7 @@ function finish(blocks, noCheckpoint = false) {
   const { layout, engine } = deps;
   const D = state.video.duration;
   let bl = layout.finalizeTiming(blocks, D);
-  bl = layout.assignTemplates(bl, engine.getTemplates(), newSeed());
+  bl = layout.assignTemplates(bl, engine.getTemplates().filter((t) => !t.plain), newSeed());   // Helvetica si sceglie a mano
   setBlocks(bl.map((b) => ({
     id: newId(), text: b.text, start: b.start, end: b.end, templateId: b.templateId,
     position: null, align: null, scale: null, offX: null, offY: null, seed: newSeed(),

@@ -258,6 +258,22 @@
         <div class="op-label">Text</div>
       </section>
 
+      <section id="lookSec">
+        <h3>Font e colori</h3>
+        <div class="look-scope"><span id="lookWho">Tutto il video</span><span id="lookWhat" class="ell grow"></span><button type="button" id="lookClear" title="Togli la selezione delle lettere (Esc)" aria-label="Togli la selezione delle lettere" hidden>×</button></div>
+        <div class="seg" id="segLook"><button type="button" data-v="all">Tutto il testo</button><button type="button" data-v="acc">Solo la parte colorata</button></div>
+        <div class="look-row">
+          <div class="look-col">
+            <div id="wheel" title="Trascina per scegliere il colore"><i id="wheelDot"></i></div>
+            <input type="range" id="lookVal" min="0" max="100" step="1" value="100" title="Luminosità" aria-label="Luminosità del colore">
+            <label class="look-hex" title="Codice del colore: clicca, scrivi e premi Invio"><span id="lookChip"></span><input type="text" id="lookHex" maxlength="7" placeholder="Originale" spellcheck="false" autocomplete="off" aria-label="Codice del colore"></label>
+          </div>
+          <div id="fontList" aria-label="Font"></div>
+        </div>
+        <div id="swatches" aria-label="Colori pronti"></div>
+        <p id="lookHint" class="muted">Per cambiare una sola parola, traccia un’area sulle lettere.</p>
+      </section>
+
       <section id="blockEd" hidden>
         <h3>Blocco selezionato</h3>
         <input id="bText" type="text" spellcheck="false" autocomplete="off">

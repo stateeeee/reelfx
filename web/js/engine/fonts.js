@@ -1,7 +1,8 @@
 // Font in più rispetto ai template TXTFX: quelli dei preset nuovi (fonts/fx) e l'elenco di "Font e colori".
-export const FX_FONTS = ['Anton', 'UnifrakturCook', 'MonaExp900', 'ArchivoExp900', 'Gloock', 'SairaXC900', 'ArchivoBlack', 'BodoniI900', 'TitanOne', 'TiltNeon', 'HubotExp900',
-  'Sedgwick', 'Syne800', 'BebasNeue', 'BarlowCondI800', 'PlayfairI800', 'Montserrat800', 'Montserrat900', 'TeXGyreHerosBold', 'DelaGothic', 'BigShoulders900', 'SofiaXC900',
-  'PirataOne', 'InterTight800', 'Abril', 'BowlbyOne', 'SpecialElite', 'Rozha', 'TinosBI', 'CourierPrime700', 'Rubik800', 'DMSerifI', 'LeagueGothic', 'Unbounded900', 'Silkscreen700', 'SpaceMono700'];
+export const FX_FONTS = ['Anton', 'UnifrakturCook', 'MonaExp900', 'ArchivoExp900', 'Gloock', 'SairaXC900', 'ArchivoBlack', 'BodoniI900', 'TitanOne', 'TiltNeon',
+  'HubotExp900', 'Sedgwick', 'Syne800', 'BebasNeue', 'BarlowCondI800', 'PlayfairI800', 'Montserrat800', 'Montserrat900', 'TeXGyreHerosBold', 'DelaGothic',
+  'BigShoulders900', 'SofiaXC900', 'PirataOne', 'InterTight800', 'Abril', 'BowlbyOne', 'SpecialElite', 'Rozha', 'TinosBI', 'CourierPrime700', 'Rubik800',
+  'DMSerifI', 'LeagueGothic'];
 // elenco mostrato all'utente: i più usati per i sottotitoli, poi quelli da titolo, poi i due con le grazie
 const g = (id, name) => ({ id, name, file: `fonts/fx/${id}.ttf` });
 export const SUB_FONTS = [

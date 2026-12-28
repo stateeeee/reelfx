@@ -58,10 +58,11 @@ Chrome di sistema: `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
    - **Source** (carica video)
    - textarea "Testo" — le **virgole separano i blocchi** (un blocco = un sottotitolo/una frase)
    - **Auto**: separa la voce (Demucs) e trascrive (Whisper) → riempie la textarea con i blocchi e genera subito i sottotitoli sincronizzati
-   - griglia **Template** (22 card con GIF di anteprima, etichetta "TXT N")
+   - griglia **Template** (59 card con GIF di anteprima, riquadro che scorre: 1 Helvetica, 2-23 = `txt1…txt22`, 24-59 preset "fx"; §5b). Clic su Helvetica senza selezione = tutti i blocchi
    - Posizione: **Alto / Centro / Basso**
    - Allineamento: **Sinistra / Centro / Destra**
    - Scala, regolazioni fini (numero a destra modificabile da tastiera; Posizione: Giù a sinistra, Su a destra), **Opacità** Video/Text (0-100, globali, anche nell'export)
+   - **Font e colori** (`ui/look.js`, §2b)
    - bottoni neri: **Shortcut** (scorciatoie della timeline), **Anteprima** (fotogramma corrente in una schermata Instagram Reels/Feed, `ui/preview.js`), **Export .mp4**
    - la generazione (template **casuali**, mai lo stesso due volte di fila) parte dalla Configurazione; un clic su un template con un sottotitolo selezionato lo applica subito
 5. Sotto il canvas: play/pausa, tempo, timeline con i blocchi (trascinabili per spostare inizio/fine).
@@ -75,6 +76,14 @@ Chrome di sistema: `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
    Autosalvataggio (`ui/project.js`): chiave `reelfx:project:<nome>|<dimensione>`; se manca, si parte da una copia del progetto con stesso nome e durata ±1 s; memoria piena = si elimina il progetto più vecchio.
    Errori del motore: l'anteprima salta il blocco, l'export si ferma e dice quale sottotitolo.
 7. Con testo manuale, **Start** chiede al server la trascrizione con timestamp e **allinea** i blocchi all'audio; se il testo è quello della canzone intera usa solo le righe cantate nel video; se le parole non si riconoscono distribuisce i blocchi dove c'è voce; se l'analisi non riesce o il server non è disponibile li distribuisce sulla durata della canzone (mai sulla sigla) e un errore avvisa che i sottotitoli NON sono a tempo.
+
+## 2b. Font e colori
+
+- Campi `LOOK_KEYS = color, font, acc, accFont, gfx`, globali su `state` e per blocco: null = come il globale, '' = originale del preset. `acc/accFont` = lettere colorate del preset, `gfx` = fasce, luci e bordi. `block.marks = {posizione nel testo: {color, font, scale}}` per le singole lettere; cambiando il testo si azzerano.
+- Ambito: lettere selezionate (`state.letters`), altrimenti blocchi selezionati, altrimenti tutto il video (e si azzerano i singoli blocchi). "Tutto il testo" vale anche per le lettere cambiate a mano; "Solo la parte colorata" non le tocca. Con lettere selezionate la Scala vale per loro.
+- `lookOf(b)` (`state.js`) → `{key, gfx, get(posizione, colorata)}` passato a `createInstance`. Un font diverso tiene l'altezza delle maiuscole di quello del preset.
+- Area sul canvas (`stage.js`, `initMarquee`): il video si ferma, il blocco va in posa finale (`state.posing`) e si prendono le lettere coperte per almeno il 40%. Maiusc aggiunge, Esc toglie.
+- Si salvano nel progetto (`look` + campi dei blocchi) e nell'annulla.
 
 ## 3. Dati sorgente: tools/aedump/*.json
 
@@ -169,6 +178,13 @@ Pipeline di disegno per layer (dal layer con indice più alto al più basso), al
 4. rasterizza il layer su un OffscreenCanvas in **spazio layer** a densità `max(1, scalaEffettiva)` per restare nitido;
 5. applica gli effetti in ordine (spazio layer, parametri in px moltiplicati per la densità);
 6. compone sul frame con la trasformazione del layer (anchor, position, scale, rotation, opacity) × matrix del placement.
+
+## 5b. Preset "fx" e facciata unica
+
+- L'app importa `web/js/engine/all.js`: stesse funzioni di `index.js` per tutti i 59 preset, più `restTime`, `letters` (riquadri delle lettere in pixel). `createInstance(id, pieces, {seed, text, look})`. I template TXTFX senza look danno gli stessi pixel di `index.js`.
+- `engine/fx/`: preset in codice (Canvas 2D + shader WebGL2, un contesto condiviso in `gl.js`). `{id, name, dur, intro, demo, make(k, words, inst) → scena {rows, box}, draw(k, ctx, sc, t, et)}`, comp 1920×1080 con origine al centro, `k.view` = parte visibile. `hl` ('word' | 'row') = lettere colorate, `mat` = tutta la scritta è la parte colorata, `flat` = nessuna, `word` = va a parole, `plain` = Helvetica (mai nella scelta casuale).
+- **Grandezza** (`fxFit`): a parità di frase le lettere occupano la stessa area dei 22 template (mediana), in ogni formato. Un test in `ui.test.cjs` lo controlla (±8% la mediana, ±20% ogni preset): aggiungendo un preset non serve scegliere la misura.
+- Anteprime della griglia: `node tools/fx/cards.cjs <id>`. Licenze dei font: `web/fonts/fx/LICENZE.md`.
 
 ## 6. Slot e frasi
 

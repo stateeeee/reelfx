@@ -1,6 +1,6 @@
 // Motore "AE-lite": interpreta web/templates/templates.json e disegna su Canvas 2D (SPEC §5-§8).
 import { evalP, keyValue, EASE_OPTS } from './props.js';
-import { computeTextFrame, rasterizeText, glyphBounds, CPSP, TRACKING, RASTER } from './text.js';
+import { computeTextFrame, rasterizeText, glyphBounds, letterQuads, CPSP, TRACKING, RASTER } from './text.js';
 import { mul, T, S, R, apply, maxScale } from './matrix.js';
 import { applyEffects, GLOW_MODEL } from './effects.js';
 
@@ -51,10 +51,10 @@ export function getTemplateData(id) {
 }
 
 // ---------------------------------------------------------------- istanze
-export function createInstance(templateId, pieces, { seed = 0 } = {}) {
+export function createInstance(templateId, pieces, { seed = 0, styles = null } = {}) {
   const tpl = TPL.get(templateId);
   if (!tpl) throw new Error('template sconosciuto: ' + templateId);
-  const inst = { tpl, seed, pieces: null, texts: new Map(), layoutCaches: new Map(), placementCache: new Map(), restCache: null,
+  const inst = { tpl, seed, styles, pieces: null, texts: new Map(), layoutCaches: new Map(), placementCache: new Map(), restCache: null,
     fit: new Map(), imgCache: new Map() };
   for (const L of tpl.layers) inst.layoutCaches.set(L.index, new Map());
   setInstanceText(inst, pieces);
@@ -149,7 +149,7 @@ function layerTransform(L, pctx, fit = 1) {
 }
 
 function pctxFor(inst, L, kt, et) {
-  return { kt, et, inPoint: L.in, frameDuration: inst.tpl.frameDuration, textIndex: 1, textTotal: 1 };
+  return { kt, et, inPoint: L.in, frameDuration: inst.tpl.frameDuration, textIndex: 1, textTotal: 1, sty: inst.styles ? inst.styles.get(L.index) || null : null };
 }
 
 // stato di tutti i layer visibili al tempo (kt, et): ordinati per il disegno (primo = più in fondo)
@@ -235,14 +235,24 @@ function renderLayerImageRaw(inst, item, viewScale, q = QUALITY.final) {
   if (!frame.glyphs.length) return null;
   const density = Math.min(q.maxDensity, Math.max(q.minDensity, maxScale(item.tr.M) * viewScale));
   let img = rasterizeText(L, frame, density);
+  const nOwn = frame.glyphs.filter((g) => g.own).length, mixed = nOwn > 0 && nOwn < frame.glyphs.length;
   if (PROF.on) { prof('raster', t0); t0 = now(); }
   if (!img) return null;
   if (L.effects && L.effects.length && !OPTIONS.noEffects) {
     const ev = (P) => evalP(P, pctx);
     const info = { time: pctx.kt, exprTime: pctx.et, fps: inst.tpl.fps, compW: inst.tpl.width, compH: inst.tpl.height,
       layerIndex: L.index, seed: inst.seed, frameDuration: inst.tpl.frameDuration, layerToComp: item.tr.M,
-      quality: q === QUALITY.preview ? 'preview' : 'final', textFill: L.text.fill, textStroke: L.text.stroke };
-    const fxs = OPTIONS.skipFx ? L.effects.filter((e) => !OPTIONS.skipFx.includes(e.type)) : L.effects;
+      quality: q === QUALITY.preview ? 'preview' : 'final', textFill: nOwn ? (mixed ? null : frame.glyphs[0].fill) : L.text.fill, textStroke: nOwn ? null : L.text.stroke };
+    let fxs = OPTIONS.skipFx ? L.effects.filter((e) => !OPTIONS.skipFx.includes(e.type)) : L.effects;
+    // sfumatura del template (Scala sfumatura): le lettere con un colore dell'utente restano di quel colore
+    const ramp = nOwn ? fxs.findIndex((e) => e.type === 'gradientRamp' && e.enabled !== false) : -1;
+    if (ramp >= 0 && !mixed) fxs = fxs.filter((_, i) => i !== ramp);
+    else if (ramp >= 0) {
+      img = applyEffects(fxs.slice(0, ramp + 1), img, ev, info) || img;
+      const top = rasterizeText(L, { glyphs: frame.glyphs.filter((g) => g.own) }, density);
+      if (top) { const c = new OffscreenCanvas(img.canvas.width, img.canvas.height), x = c.getContext('2d'); x.drawImage(img.canvas, 0, 0); x.drawImage(top.canvas, img.ox - top.ox, img.oy - top.oy); img = { ...img, canvas: c }; }
+      fxs = fxs.slice(ramp + 1);
+    }
     if (PROF.on) {
       for (const fx of fxs) { t0 = now(); img = applyEffects([fx], img, ev, info) || img; prof('fx:' + fx.type, t0); }
     } else img = applyEffects(fxs, img, ev, info) || img;
@@ -423,7 +433,7 @@ function computeFit(inst) {
   const tpl = inst.tpl;
   const t = tpl.timing.introEnd;
   const origTexts = new Map(tpl.layers.map((L) => [L.index, L.text.text]));
-  let changed = false;
+  let changed = !!inst.styles;
   for (const [i, txt] of inst.texts) if (txt != null && txt !== origTexts.get(i)) changed = true;
   if (!changed) return;
   const ob = new Map(boxesAt(inst, t, origTexts, false).map((b) => [b.index, b]));
@@ -542,4 +552,18 @@ export function renderTemplateFrame(ctx, templateId, t, pieces = null) {
   drawScene(ctx, inst, t, t, [1, 0, 0, 1, 0, 0], null, true);
 }
 
+/** Lettere visibili al tempo (tInBlock, blockDuration), in coordinate comp: [{layer, i, pts}] */
+export function letterBoxes(inst, tInBlock, blockDuration) {
+  const { kt, et } = instanceTimes(inst, tInBlock, blockDuration), out = [];
+  for (const item of sceneLayers(inst, kt, et)) {
+    const frame = computeTextFrame(item.L, item.txt, item.pctx, inst.layoutCaches.get(item.L.index));
+    for (const q of letterQuads(item.L.text, frame.glyphs)) out.push({ layer: item.L.index, i: q.i, pts: q.pts.map(([x, y]) => apply(item.tr.M, x, y)) });
+  }
+  return out;
+}
+/** Secondo del blocco in cui l'animazione d'entrata è finita (tutte le lettere al loro posto). */
+export function restTime(inst, D) {
+  const ie = inst.tpl.timing.introEnd;
+  return D >= inst.tpl.duration ? ie : Math.min(ie, OPTIONS.shortIntroFrac * D);
+}
 export { keyValue, evalP };

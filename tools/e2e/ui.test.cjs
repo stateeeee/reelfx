@@ -50,7 +50,7 @@ after(async () => { await browser?.close(); await stopServer(); fs.rmSync(TMP, {
 
 /** Apre l'app in un profilo nuovo. s(fn, arg) = valuta fn nella pagina. */
 async function open(t, { hash = '#config', allow = [], picker = true } = {}) {
-  allow.push(/willReadFrequently/);   // consiglio di Chrome sulle prestazioni, non un errore
+  allow.push(/willReadFrequently/, /GPU stall due to ReadPixels/);   // consigli di Chrome sulle prestazioni, non errori
   const ctx = await browser.newContext({ viewport: { width: 1500, height: 900 } });
   // senza scheda video le sfocature "vetro" da sole occupano tutta la CPU: qui non si guarda l'aspetto
   await ctx.route('**/css/app.css', async (r) => {
@@ -566,5 +566,114 @@ test('Whisper non funziona: il testo incollato va dove c\'è voce, con un avviso
   await p.click('#cfgOpenEditor');
   await p.until("!s.busy && /non riuscita/.test(s.msg?.text)");
   assert.equal((await p.blocks()).length, 2, 'i sottotitoli di prima restano');
+  p.clean();
+});
+
+test('59 preset: Helvetica prima, i nuovi grandi come i 22 del plugin, tutti si disegnano', async (t) => {
+  const p = await open(t);
+  await p.make(clip('preset.webm'), 'non dormo mai più');
+  const cards = await p.$$eval('#grid .card', (l) => l.map((c) => [c.dataset.id, c.querySelector('b').textContent, c.querySelector('img').getAttribute('src')]));
+  assert.equal(cards.length, 59);
+  assert.deepEqual([cards[0][1], cards[1][0], cards[1][1], cards[22][0], cards[22][1], cards[23][1], cards[49][1], cards[58][1]], ['1 · Helvetica', 'txt1', '2', 'txt22', '23', '24 · Slam', '50 · Parola', '59 · Cerchiato']);
+  for (const [, , src] of cards) assert.ok(fs.existsSync(path.join(ROOT, 'web', src)), src);
+  const r = await p.evaluate(async () => {
+    const E = window.__reelfx.deps.engine, { splitPieces } = await import('/js/layout/index.js');
+    const TXT = ['SOLDI', 'NON DORMO', 'BRUCIO LA NOTTE', 'OCCHI ROSSI STANOTTE', 'STO CONTANDO TUTTI QUESTI SOLDI'], out = {}, empty = [], big = [];
+    const c = new OffscreenCanvas(270, 480), x = c.getContext('2d', { willReadFrequently: true });
+    for (const T of E.getTemplates()) {
+      out[T.id] = TXT.map((s) => {
+        const i = E.createInstance(T.id, splitPieces(s, T.slotCount), { seed: 7, text: s }), pl = E.computePlacement(i, 1080, 1920), m = new Map();
+        if (pl.bbox.w > 0.901 * 1080) big.push(T.id);
+        // area delle lettere (larghezza × altezza), una volta sola anche se il preset le ripete
+        for (const q of E.letters(i, E.restTime(i, 3, 0.4) + 0.02, 3, pl)) { const d = (a, b) => Math.hypot(q.pts[a][0] - q.pts[b][0], q.pts[a][1] - q.pts[b][1]); m.set(q.si, Math.max(m.get(q.si) || 0, d(0, 1) * d(1, 2))); }
+        return Math.sqrt([...m.values()].reduce((a, b) => a + b, 0));
+      });
+      const i = E.createInstance(T.id, splitPieces('non dormo mai più', T.slotCount), { seed: 7, text: 'non dormo mai più' }), pl = E.computePlacement(i, 270, 480);
+      for (const D of [0.6, 3]) { x.clearRect(0, 0, 270, 480); x.save(); E.drawInstance(x, i, E.restTime(i, D, 0.3) + 0.1, D, pl, { quality: 'preview' }); x.restore(); if (!x.getImageData(0, 0, 270, 480).data.some((v, k) => k % 4 === 3 && v > 200)) empty.push(T.id + ' ' + D); }
+    }
+    return { out, empty, big };
+  });
+  assert.deepEqual(r.empty, [], 'preset vuoti'); assert.deepEqual(r.big, [], 'oltre il 90% del fotogramma');
+  const med = (l) => { const s = [...l].sort((a, b) => a - b), k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2; };
+  const ids = Object.keys(r.out), old = ids.filter((k) => /^txt/.test(k)), fresh = ids.filter((k) => !/^txt/.test(k) && k !== 'parola');   // parola: una alla volta
+  for (let i = 0; i < 5; i++) {
+    const o = med(old.map((k) => r.out[k][i]));
+    near(med(fresh.map((k) => r.out[k][i])) / o, 1, 0.08, `grandezza mediana, testo ${i}`);
+    for (const k of fresh) near(r.out[k][i] / o, 1, 0.2, `grandezza di ${k}, testo ${i}`);
+  }
+  p.clean();
+});
+
+test('Font e colori: tutto il video, una clip, la parte colorata, un\'area di lettere; resta salvato e si annulla', async (t) => {
+  const p = await open(t), f = clip('look.webm', { d: 6 });
+  await p.make(f, 'sto contando i soldi, non mi fermo più');
+  assert.ok((await p.blocks()).every((b) => b.t !== 'helvetica'), 'Helvetica non esce a caso');
+  const order = await p.$$eval('#app section h3', (l) => l.map((h) => h.textContent.trim()));
+  const at = (re) => order.findIndex((x) => re.test(x));
+  assert.ok(at(/^Opacit/) < at(/^Font e colori/) && at(/^Font e colori/) < at(/^(Blocco|Sottotitoli)/), order.join(' | '));
+  const S = () => p.st((s) => ({ g: [s.color, s.font, s.acc], b: s.blocks.map((b) => ({ c: b.color ?? null, a: b.acc ?? null, m: b.marks ?? null, t: b.templateId })), l: s.letters }));
+  const sw = (hex) => p.click(`#swatches [data-v="${hex}"]`);
+  // Helvetica senza selezione = tutti
+  await p.keyboard.press('Escape');
+  await p.click('#grid [data-id=helvetica]');
+  assert.ok((await S()).b.every((b) => b.t === 'helvetica')); assert.match(await p.msg(), /Tutti i sottotitoli sono in Helvetica/);
+  await p.keyboard.press('Control+z');
+  assert.ok((await S()).b.every((b) => b.t !== 'helvetica'));
+  // tutto il video, poi una clip sola
+  await sw('#00c8ff'); await p.click('#fontList [data-id=Montserrat800]');
+  assert.deepEqual((await S()).g, ['#00c8ff', 'Montserrat800', null]);
+  await p.click('.tlblock >> nth=0'); await p.click('#grid [data-id=txt1]'); await sw('#ff1a1a');
+  let s = await S(); assert.deepEqual([s.g[0], s.b[0].c, s.b[1].c], ['#00c8ff', '#ff1a1a', null]);
+  // area sulla seconda parola della clip
+  const area = async (from, to) => {
+    const r = await p.evaluate(async ([a, z]) => {
+      const { lettersOf } = await import('/js/ui/render.js'), { seek } = await import('/js/ui/stage.js'), st = window.__reelfx.state, b = st.blocks[0], c = document.querySelector('#stage');
+      seek(b.start + 0.05); await new Promise((q) => setTimeout(q, 300));
+      st.posing = b.id; const L = lettersOf(b, c.width, c.height, b.start + 0.05).filter((q) => q.si >= a && q.si <= z).flatMap((q) => q.pts); st.posing = null;
+      const R = c.getBoundingClientRect(), k = R.width / c.width, X = L.map((q) => q[0] * k + R.left), Y = L.map((q) => q[1] * k + R.top);
+      return [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)];
+    }, [from, to]);
+    await p.mouse.move(r[0] + 1, r[1] + 1); await p.mouse.down(); await p.mouse.move((r[0] + r[2]) / 2, r[3] - 3); await p.mouse.move(r[2] - 1, r[3] - 1); await p.mouse.up();
+  };
+  await area(4, 11);
+  s = await S(); assert.deepEqual(s.l?.si, [4, 5, 6, 7, 8, 9, 10, 11], 'lettere di "contando"');
+  assert.equal(await p.textContent('#lookWho'), '8 lettere'); assert.equal(await p.textContent('#lookWhat'), 'contando');
+  await sw('#ffe600'); await p.click('#fontList [data-id=Anton]'); await p.fill('#valScale', '70'); await p.press('#valScale', 'Enter');
+  s = await S(); assert.equal(Object.keys(s.b[0].m).length, 8); assert.equal(s.b[0].m[4].color, '#ffe600'); assert.equal(s.b[0].m[4].font, 'Anton'); near(s.b[0].m[4].scale, 1.55, 0.02, 'scala delle lettere');
+  assert.equal(s.b[0].c, '#ff1a1a'); assert.equal(await p.st((q) => q.blocks[0].scale ?? null), null, 'la scala della clip non cambia');
+  // parte colorata: le lettere scelte a mano tengono il loro colore
+  await p.keyboard.press('Escape'); assert.equal((await S()).l, null);
+  await p.click('#segLook [data-v=acc]'); await sw('#22ff5e');
+  s = await S(); assert.deepEqual([s.b[0].c, s.b[0].a, s.b[0].m[4].color], ['#ff1a1a', '#22ff5e', '#ffe600']);
+  // i tre colori si vedono davvero insieme sul fotogramma
+  const px = await p.evaluate(async () => {
+    const { drawOverlay } = await import('/js/ui/render.js'), b = window.__reelfx.state.blocks[0], c = new OffscreenCanvas(540, 960), x = c.getContext('2d', { willReadFrequently: true });
+    drawOverlay(x, 540, 960, (b.start + b.end) / 2, 'final');
+    const d = x.getImageData(0, 0, 540, 960).data, n = {}; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 250) { const k = [d[i], d[i + 1], d[i + 2]].join(); n[k] = (n[k] || 0) + 1; }
+    return ['255,26,26', '34,255,94', '255,230,0'].map((k) => n[k] || 0);
+  });
+  assert.ok(px.every((n) => n > 40), 'rosso, verde e giallo: ' + px);
+  // riaprendo lo stesso video torna tutto
+  const before = await S();
+  await sleep(600); await p.reload(); await p.until('s.serverOk'); await p.load(f);
+  const again = await S(); assert.deepEqual([again.g, again.b], [before.g, before.b]);
+  p.clean();
+});
+
+test('export con i preset nuovi e Font e colori: i sottotitoli sono nel file', async (t) => {
+  const p = await open(t);
+  await p.click('[data-aspect=custom]');
+  await p.make(clip('nuovi.webm', { d: 3, src: 'color' }), 'occhi rossi, soldi facili, sottotitolo normale');
+  await p.evaluate(async () => { const { state } = window.__reelfx, A = await import('/js/ui/actions.js'); ['fuoco', 'ghiaccio', 'helvetica'].forEach((id, i) => A.updateBlock(state.blocks[i].id, { templateId: id, start: i, end: i + 1 })); A.updateBlock(state.blocks[2].id, { color: '#00c8ff' }); });
+  await p.exp(); await p.until('s.exporting'); await p.until('!s.exporting', 90000);
+  assert.match(await p.textContent('#expStatus'), /Export completato \(7\d frame\)/);
+  fs.writeFileSync(file('nuovi.mp4'), Object.values(await p.saved())[0]);
+  const lit = [0.8, 1.8, 2.8].map((s) => {
+    const d = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(s), '-i', file('nuovi.mp4'), '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e8 });
+    let n = 0, r = 0, g = 0, b = 0; for (let i = 0; i < d.length; i += 3) if (Math.max(d[i], d[i + 1], d[i + 2]) > 120) { n++; r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    return { n, r: r / n, g: g / n, b: b / n };
+  });
+  assert.ok(lit.every((x) => x.n > 150), JSON.stringify(lit));
+  assert.ok(lit[0].r > lit[0].b + 60, 'fuoco caldo ' + JSON.stringify(lit[0])); assert.ok(lit[2].b > lit[2].r + 100, 'Helvetica azzurra ' + JSON.stringify(lit[2]));
   p.clean();
 });

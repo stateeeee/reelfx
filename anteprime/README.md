@@ -1,6 +1,7 @@
 # Anteprime: 28 preset nuovi e sezione "Font e colori"
 
-Prova da approvare. Niente di quello che vedi qui è nell'app: esce da una copia separata (cartella [`prototipo`](../prototipo)).
+Approvate il 28/12/2026 e portate nell'app su questo branch, riserve comprese (numeri 51-59) tranne Sticker.
+Nelle animazioni qui sotto i preset nuovi sono ancora grandi come nella prima prova: nell'app ora hanno la grandezza dei 22 originali.
 I testi delle animazioni sono inventati.
 
 ## I preset nuovi

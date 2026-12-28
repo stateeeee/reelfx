@@ -3,6 +3,11 @@
 import { HEAD, FRAG, PTS } from './shaders.js';
 
 let G = null;
+const forget = () => { G = null; PROG.clear(); TEX.clear(); FBO = []; };
+// contesto perso (scheda grafica riavviata, Mac in stop): si riparte con uno nuovo
+function ready() { if (G && G.gl.isContextLost()) forget(); if (!G) init(); }
+// un effetto mancante non deve finire nell'export senza che nessuno se ne accorga
+function done(gl) { if (gl.isContextLost()) { forget(); throw new Error('la scheda grafica si è riavviata, riprova'); } }
 const PROG = new Map();
 const TEX = new Map();     // nome uniform -> texture per i livelli 2D
 let FBO = [], fused = 0;   // texture 16F per le sfocature di precisione
@@ -12,7 +17,7 @@ function init() {
   const gl = c.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true });
   if (!gl) throw new Error('WebGL2 non disponibile');
   if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('texture a virgola mobile non disponibili');
-  c.addEventListener('webglcontextlost', (e) => { e.preventDefault(); G = null; PROG.clear(); TEX.clear(); FBO = []; });
+  c.addEventListener('webglcontextlost', () => { if (G && G.c === c) forget(); });
   const b = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, b);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -86,7 +91,7 @@ export function glFrame() { fused = 0; }
 
 // n particelle: il vertex shader sceglie il punto, legge la maschera del testo e lo sposta. Somma di luce (additivo)
 export function runPoints(name, w, h, n, tex, uni) {
-  if (!G) init();
+  ready();
   const { c, gl } = G;
   if (c.width < w || c.height < h) { c.width = Math.max(c.width, w); c.height = Math.max(c.height, h); }
   let p = PROG.get('pts:' + name);
@@ -103,11 +108,12 @@ export function runPoints(name, w, h, n, tex, uni) {
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   gl.drawArrays(gl.POINTS, 0, n);
   gl.disable(gl.BLEND);
+  done(gl);
   return c;
 }
 
 export function runShader(name, w, h, tex, uni) {
-  if (!G) init();
+  ready();
   const { c, gl } = G;
   if (c.width < w || c.height < h) { c.width = Math.max(c.width, w); c.height = Math.max(c.height, h); }
   const p = program(name);
@@ -120,6 +126,7 @@ export function runShader(name, w, h, tex, uni) {
   setUni(p, uni);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  done(gl);
   return c;
 }
 
@@ -143,7 +150,7 @@ function fbo(w, h) {
 }
 // sfocatura gaussiana di precisione (16 bit) di un livello: r = sigma in px comp. Restituisce una texture usabile negli shader
 export function glBlur(L, r, den) {
-  if (!G) init();
+  ready();
   const { gl } = G;
   const sg = r * den, k = Math.min(1, 4 / Math.max(0.01, sg)), d = den * k;
   const p = r * 2.8, x0 = L.x0 - p, y0 = L.y0 - p, wc = L.w + 2 * p, hc = L.h + 2 * p;

@@ -1,11 +1,12 @@
 // Pannello destro (SPEC §2.4).
 import { deps } from './deps.js';
-import { state, on, emit, selectedBlock, selectedBlocks, effScale, effOffX, effOffY } from './state.js';
+import { state, on, emit, notify, selectedBlock, selectedBlocks, effScale, effOffX, effOffY, scaleFactor } from './state.js';
 import * as A from './actions.js';
 import { runExport, cancelExport, pickTarget } from './export.js';
 import { checkServer, retryServer } from './upload.js';
 import { openPreview } from './preview.js';
 import { askRange } from './export-dialog.js';
+import { IS_WIN } from './platform.js';
 
 const $ = (s) => document.querySelector(s);
 let gridBuilt = false;
@@ -52,9 +53,10 @@ export function initPanel() {
   // slider Scala e regolazioni fini (doppio clic = valore iniziale)
   for (const [id, vid, key, def, sign, lo, hi] of FINE) {
     const r = $('#' + id);
-    r.addEventListener('input', () => A.setFine(key, sign * parseFloat(r.value)));
-    r.addEventListener('dblclick', () => { r.value = def; A.setFine(key, def); });
-    numField($('#' + vid), (v) => A.setFine(key, sign * clamp(Math.round(v * 10) / 10, lo, hi)));
+    const set = (v) => { if (key === 'scale' && state.letters) A.setLetterScale(scaleFactor(v)); else A.setFine(key, sign * v); };   // lettere scelte sul canvas: la scala vale per loro
+    r.addEventListener('input', () => set(parseFloat(r.value)));
+    r.addEventListener('dblclick', () => { r.value = def; set(sign * def); });
+    numField($('#' + vid), (v) => set(clamp(Math.round(v * 10) / 10, lo, hi)));
   }
   for (const [id, vid, key] of OPAC) {
     const r = $('#' + id);
@@ -85,17 +87,19 @@ export function initPanel() {
   });
 }
 
+const label = (t) => (t.name ? `${t.n} · ${t.name}` : String(t.n));
 export function buildGrid() {
   const grid = $('#grid'); grid.innerHTML = '';
   for (const t of deps.engine.getTemplates()) {
     const c = document.createElement('button');
-    c.type = 'button'; c.className = 'card'; c.dataset.id = t.id; c.title = `${t.name} (${t.slotCount} ${t.slotCount === 1 ? 'riga' : 'righe/pezzi'})`;
+    c.type = 'button'; c.className = 'card'; c.dataset.id = t.id; c.title = label(t);
     c.innerHTML = '<img loading="lazy" alt=""><b></b><em>in uso</em>';
     c.querySelector('img').src = t.preview;
-    c.querySelector('b').textContent = t.name.replace(/^\s*txt\s*/i, '');
+    c.querySelector('b').textContent = label(t);
     c.addEventListener('click', () => {
       // con un sottotitolo selezionato il template si applica subito; senza selezione resta il template scelto per Change
       if (state.selected.length && !state.busy && !state.exporting) { A.setSelectedTemplate(t.id); A.changeTemplate(); }
+      else if (t.plain && state.blocks.length && !state.busy && !state.exporting) { A.setAllTemplate(t.id); notify(`Tutti i sottotitoli sono in Helvetica. Per tornare indietro: ${IS_WIN ? 'Ctrl+Z' : '⌘Z'}.`, 'ok'); }   // sottotitoli normali per tutto il video
       else A.setSelectedTemplate(state.selectedTemplate === t.id ? null : t.id);
     });
     grid.appendChild(c);
@@ -147,7 +151,8 @@ function refresh() {
   const pos = b ? (b.position || state.position) : state.position, al = b ? (b.align || state.align) : state.align;
   for (const x of document.querySelectorAll('#segPos button')) x.classList.toggle('on', x.dataset.v === pos);
   for (const x of document.querySelectorAll('#segAlign button')) x.classList.toggle('on', x.dataset.v === al);
-  const fine = { scale: b ? effScale(b) : state.scale, offY: b ? effOffY(b) : state.offY, offX: b ? effOffX(b) : state.offX };
+  const lk = state.letters && b ? (b.marks?.[state.letters.si[0]]?.scale || 1) : null;
+  const fine = { scale: lk ? Math.round((50 + (50 * Math.log(lk)) / Math.log(3)) * 10) / 10 : b ? effScale(b) : state.scale, offY: b ? effOffY(b) : state.offY, offX: b ? effOffX(b) : state.offX };
   for (const [id, vid, key, , sign] of FINE) {
     const r = $('#' + id), v = sign * fine[key] + 0;   // + 0: niente "-0"
     if (r.value !== String(v)) r.value = v;
@@ -160,7 +165,7 @@ function refresh() {
     const inp = $('#' + vid);
     if (document.activeElement !== inp) inp.value = String(v);
   }
-  $('#scopeHint').textContent = many.length > 1 ? `Vale per i ${many.length} blocchi selezionati.` : b ? 'Vale solo per il blocco selezionato.' : 'Nessun blocco selezionato: vale per tutti.';
+  $('#scopeHint').textContent = lk ? 'La scala vale solo per le lettere selezionate, il resto per tutta la clip.' : many.length > 1 ? `Vale per i ${many.length} blocchi selezionati.` : b ? 'Vale solo per il blocco selezionato.' : 'Nessun blocco selezionato: vale per tutti.';
   // editor blocco
   $('#blockEd').hidden = !one;
   if (one) {
@@ -168,7 +173,7 @@ function refresh() {
     if (document.activeElement !== $('#bStart')) $('#bStart').value = b.start.toFixed(2);
     if (document.activeElement !== $('#bEnd')) $('#bEnd').value = b.end.toFixed(2);
     const t = deps.engine.getTemplates().find((x) => x.id === b.templateId);
-    $('#bTpl').textContent = t ? t.name : '—';
+    $('#bTpl').textContent = t ? label(t) : '—';
   }
   $('#btnPreview').disabled = !state.video || !!state.exporting;
   $('#btnPreview').title = state.video ? 'Anteprima su Instagram del fotogramma fermo sulla timeline' : 'Carica un video';

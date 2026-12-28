@@ -1,14 +1,12 @@
-import { E, clamp, lerp, prog, smooth, hex, css, line, balance, stack, grow } from './kit.js';
+import { prog, smooth, balance, stack, nRows } from './kit.js';
 // --------------------------------------------------------------------------------------------- HELVETICA (sottotitoli normali)
 const F = 'TeXGyreHerosBold';
 const HELVETICA = {
   id: 'helvetica', flat: true, name: 'Helvetica', dur: 0.4, intro: 0.12, demo: 'questo è un sottotitolo normale, si legge e basta', plain: true,
   make(k, words, inst) {
-    const f = (inst.font && inst.font.main) || F, size = 96, opt = { caps: false, track: -0.012, style: inst.style };
-    let n = 1; while (n < 4 && Math.max(...balance(words, n, f, opt).map((r) => line(r, f, size, opt).w)) > 1240 && n < words.length) n++;
-    const sc = stack(balance(words, n, f, opt), f, { W: 1e6, max: size, min: size, gap: 0.52, justify: false, H: 1e6, ...opt });
-    const over = sc.w / 1700; if (over > 1) return stack(balance(words, n, f, opt), f, { W: 1e6, max: size / over, min: size / over, gap: 0.52, justify: false, H: 1e6, ...opt });
-    return sc;
+    // la grandezza finale la decide fxFit (come tutti i preset): qui conta solo in quante righe dividere la frase
+    const opt = { caps: false, track: -0.012, style: inst.style }, rows = balance(words, nRows(words, { one: 11, two: 26, three: 45 }), F, opt);
+    return stack(rows, F, { W: 1e6, max: 96, min: 96, gap: 0.52, justify: false, H: 1e6, ...opt });
   },
   draw(k, ctx, sc, t, et) {
     const a = smooth(prog(t, 0, 0.1));

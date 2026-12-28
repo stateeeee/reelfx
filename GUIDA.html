@@ -86,7 +86,7 @@
   <main>
     <section id="cosa">
       <h1>Reel Syntech</h1>
-      <p class="lead">App per creare reel da clip di 15/30 secondi con sottotitoli animati identici ai 22 template TXTFX di After Effects.
+      <p class="lead">App per creare reel da clip di 15/30 secondi con 59 preset: Helvetica per i sottotitoli normali, i 22 template TXTFX identici ad After Effects e 36 animazioni nuove.
         Gira <b>tutta sul tuo Mac</b>, senza cloud: un piccolo server locale fa l'analisi AI (Demucs separa la voce, Whisper trascrive) e l'export MP4,
         mentre l'interfaccia si usa nel browser all'indirizzo <code>http://127.0.0.1:8765</code>.</p>
       <div class="note">Questa guida è un file autonomo: puoi salvarla dove vuoi e aprirla con un doppio clic, anche senza internet.</div>
@@ -146,11 +146,13 @@
           </ul>
           <h3>Pannello a destra</h3>
           <ul>
-            <li><b>Template</b>: con un sottotitolo selezionato, un clic sul template lo applica subito.</li>
+            <li><b>Template</b>: con un sottotitolo selezionato, un clic sul template lo applica subito. La griglia scorre: 1 è <b>Helvetica</b> (sottotitoli normali), da 2 a 23 i template TXTFX, da 24 a 59 quelli nuovi. Le lettere hanno la stessa grandezza media in tutti. Senza selezione, un clic su Helvetica la mette a tutti i sottotitoli (<kbd>⌘Z</kbd> torna indietro).</li>
             <li><b>Posizione</b> Alto / Centro / Basso e <b>Allineamento</b> Sinistra / Centro / Destra; sotto ciascuno uno slider (zero al centro) li regola al millimetro: in Posizione <b>Giù</b> è a sinistra e <b>Su</b> a destra. Il pulsante riporta lo slider a zero.</li>
             <li><b>Scala</b> 0–100 (parte da 50 = dimensione del template): verso 0 rimpicciolisce, verso 100 ingrandisce. Doppio clic su uno slider = valore iniziale. Il <b>numero</b> a destra di ogni slider si clicca e si scrive dalla tastiera (<kbd>Invio</kbd> conferma, <kbd>Esc</kbd> annulla, <kbd>↑</kbd>/<kbd>↓</kbd> = ±1).</li>
             <li>Senza sottotitolo selezionato Posizione, Allineamento e Scala valgono per tutti; con un sottotitolo selezionato solo per quello.</li>
             <li><b>Opacità</b>: slider <b>Video</b> e <b>Text</b>, 0–100 (100 a destra = piena). Il video sfuma verso il nero, i sottotitoli diventano trasparenti; vale anche nell'export.</li>
+            <li><b>Font e colori</b>: ruota dei colori (sotto, luminosità, codice e colori pronti) e di fianco i font. Vale per tutti i template. Senza selezione cambia tutto il video, con una clip selezionata solo quella. <b>Tutto il testo</b> colora ogni lettera, <b>Solo la parte colorata</b> cambia l'accento del template (la parola rossa, la fascia, il bagliore). Il primo font e il primo colore dell'elenco rimettono quelli originali.</li>
+            <li><b>Una parola o una lettera sola</b>: col mouse traccia un'area sulle lettere nel canvas. Restano evidenziate e colore, font e <b>Scala</b> valgono solo per loro. <kbd>⇧</kbd> aggiunge altre lettere, <kbd>Esc</kbd> toglie la selezione. Se poi riscrivi il testo, le lettere tornano come il resto.</li>
             <li>In fondo, tre bottoni neri: <b>Shortcut</b> mostra le scorciatoie della timeline; <b>Anteprima</b> mostra il fotogramma dove è ferma la timeline dentro una schermata Instagram (Reels o Feed, per tutti i formati; <kbd>Esc</kbd> chiude); <b>Export .mp4</b> ti chiede se esportare <b>tutta la sequenza</b> o <b>solo una parte</b> (15 s, 30 s o libera: trascini il riquadro sul pezzo che vuoi o scrivi inizio e fine; parte da dove è la testina), poi dove salvare il video e con che nome (la finestra riparte dall'ultima cartella usata), poi lo crea alla massima qualità. Sotto la barra di avanzamento c'è <b>Annulla</b>: ferma l'export e cancella il lavoro a metà. Durante l'export non puoi cambiare sottotitoli, video, audio e formato; se provi a chiudere la finestra, ti viene chiesta conferma.</li>
             <li>Per rigenerare i sottotitoli da capo torna in Configurazione (Back).</li>
           </ul>
@@ -301,6 +303,9 @@
     ['Manual', 'Passa a Manual, scrivi 4-5 frasi separate da virgole, premi Start Editing Reel.', 'Le frasi appaiono in ordine e allineate alla voce (o distribuite dove c\'è voce, con avviso).'],
     ['Importa script', 'Manual › Importa script › scegli un .txt, .pdf o .docx.', 'Il testo appare nella casella, una frase per riga.'],
     ['Template', 'Nell\'editor clicca un sottotitolo, poi un template nella griglia.', 'Il sottotitolo cambia subito animazione.'],
+    ['Helvetica per tutti', 'Clicca nel vuoto della timeline per non avere niente selezionato, poi clicca 1 · Helvetica. Poi ⌘Z (Ctrl+Z su Windows).', 'Tutti i sottotitoli diventano normali, poi tornano com\'erano.'],
+    ['Font e colori', 'Senza selezione scegli un colore dalla ruota; poi seleziona una clip e scegline un altro; poi premi Solo la parte colorata e un terzo.', 'Prima cambia tutto il video, poi solo quella clip, poi solo la sua parola colorata.'],
+    ['Area sulle lettere', 'Trascina col mouse sopra una parola nel canvas, poi cambia colore, font e Scala. Esc per finire.', 'Cambia solo quella parola, il resto della frase resta uguale.'],
     ['Testo', 'Doppio clic su un sottotitolo, cambia una parola, Invio.', 'Il testo si aggiorna sul canvas e nella timeline.'],
     ['Posizione e allineamento', 'Prova Alto / Centro / Basso e Sinistra / Centro / Destra.', 'Il sottotitolo si sposta di conseguenza.'],
     ['Scala e regolazioni fini', 'Senza selezione muovi Scala e gli slider sotto Posizione/Allineamento; poi seleziona un sottotitolo e muovili di nuovo.', 'Prima cambiano tutti i sottotitoli, poi solo quello selezionato.'],

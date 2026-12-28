@@ -21,6 +21,11 @@ export const state = {
   offX: 0, offY: 0,        // regolazione fine allineamento/posizione, in % del fotogramma (-50..50)
   videoOpacity: 100,       // opacità del video 0..100 (sotto: nero), anteprima ed export
   textOpacity: 100,        // opacità di tutti i sottotitoli 0..100
+  // "Font e colori" per tutto il video (null = come il preset). color/font = tutte le lettere; acc/accFont = le lettere
+  // colorate del preset; gfx = fasce, luci e bordi colorati del preset. Stessi campi sul blocco (null = globale, '' = originale)
+  color: null, font: null, acc: null, accFont: null, gfx: null,
+  lookTarget: 'all',       // 'all' = tutto il testo | 'acc' = solo la parte colorata
+  letters: null,           // lettere selezionate sul canvas {id: blocco, si: [posizioni nel testo]}
   language: 'it',
   text: '',
   playing: false,
@@ -47,6 +52,21 @@ export const effAlign = (b) => b.align || state.align;
 export const effScale = (b) => b.scale ?? state.scale;
 export const effOffX = (b) => b.offX ?? state.offX;
 export const effOffY = (b) => b.offY ?? state.offY;
+export const LOOK_KEYS = ['color', 'font', 'acc', 'accFont', 'gfx'];
+export const effLook = (b, k) => (b[k] ?? state[k]) || null;
+/** Stile di ogni lettera di un blocco per il motore, null se è tutto come il preset. b.marks = {posizione: {color, font, scale}} */
+export function lookOf(b) {
+  const v = Object.fromEntries(LOOK_KEYS.map((k) => [k, effLook(b, k)])), marks = b.marks && Object.keys(b.marks).length ? b.marks : null;
+  if (!marks && !LOOK_KEYS.some((k) => v[k])) return null;
+  const pick = (m, key, all, acc) => (m && m[key] !== undefined ? m[key] || null : acc || all);
+  return {
+    key: JSON.stringify([v, marks]), gfx: v.gfx,
+    get(si, hot) {
+      const m = marks && marks[si], color = pick(m, 'color', v.color, hot && v.acc), font = pick(m, 'font', v.font, hot && v.accFont), scale = (m && m.scale) || 1;
+      return color || font || scale !== 1 ? { color, font, scale } : null;
+    },
+  };
+}
 /** Slider Scala (0..100, 50 = 1×) → fattore: 0 = 1/3×, 100 = 3×. */
 export const scaleFactor = (v) => Math.pow(3, (v - 50) / 50);
 export function fmtTime(t) {

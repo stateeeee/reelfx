@@ -1,6 +1,6 @@
 # ReelFX
 
-App locale per creare reel con sottotitoli animati (template TXTFX). Tutto gira sul tuo Mac, nessun cloud.
+App locale per creare reel con sottotitoli animati (template TXTFX e altri 37 preset). Tutto gira sul tuo Mac, nessun cloud.
 
 **Guida completa (uso, risoluzione problemi, checklist di test): apri [GUIDA.html](GUIDA.html)** con un doppio clic.
 
@@ -31,7 +31,7 @@ A ogni avvio l'app confronta la versione installata (`.work/version.txt` = commi
 3. Doppio clic su **Diagnosi ReelFX.command**: prova davvero Whisper e Demucs su una frase italiana e salva il resoconto in `.work/diagnosi.txt` (da usare anche quando l'analisi AI non va).
 
 ## Font
-I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenziati da `web/templates/templates.json`). Non rinominarli.
+I font dei template sono in `web/fonts/` (inclusi nel repo, nomi esatti referenziati da `web/templates/templates.json`). Non rinominarli. Quelli dei preset nuovi e di "Font e colori" sono in `web/fonts/fx/`, tutti con licenza libera (`LICENZE.md`).
 
 ## Ambiente Python
 `.venv` non è nel repo (1 GB, file > 100 MB non accettati da GitHub). `Installa ReelFX.command` lo ricrea con le versioni esatte di `requirements-lock.txt` (Python 3.12, Homebrew) e scarica i modelli (Whisper large-v3-turbo ~1.6 GB in `~/.cache/huggingface`, htdemucs).

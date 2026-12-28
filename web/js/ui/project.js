@@ -1,6 +1,6 @@
 // Salvataggio automatico del progetto in localStorage: uno per ogni file video (nome + dimensione, così due video
 // diversi con lo stesso nome, es. IMG_0001.MOV, non si sovrascrivono). v: 2 = i tempi tengono conto della sigla.
-import { state, notify } from './state.js';
+import { state, notify, LOOK_KEYS } from './state.js';
 
 const PREFIX = 'reelfx:project:';
 const keyOf = (file) => `${PREFIX}${file.name}|${file.size}`;
@@ -25,6 +25,7 @@ export function saveNow() {
     v: 2, savedAt: Date.now(), duration: state.video.duration,
     blocks: state.blocks, text: state.text, position: state.position, align: state.align,
     scale: state.scale, offX: state.offX, offY: state.offY, videoOpacity: state.videoOpacity, textOpacity: state.textOpacity,
+    look: Object.fromEntries(LOOK_KEYS.map((k) => [k, state[k]])),   // Font e colori per tutto il video
     language: state.language, selectedTemplate: state.selectedTemplate, audioName: state.audio?.name || null,
   });
   let ok = write(key, value);

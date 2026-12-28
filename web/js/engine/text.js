@@ -87,7 +87,7 @@ export function runAt(td, i) {
 // per tutto il resto resta Array.from (identico a prima).
 const COMPLEX = /[\p{M}\u200d\u{1f1e6}-\u{1f1ff}\u{1f3fb}-\u{1f3ff}\u{e0020}-\u{e007f}]/u;
 let segmenter = null;
-function splitChars(s, complex = COMPLEX.test(s)) {
+export function splitChars(s, complex = COMPLEX.test(s)) {
   if (!complex) return Array.from(s);
   segmenter ||= new Intl.Segmenter();
   return Array.from(segmenter.segment(s), (x) => x.segment);
@@ -99,9 +99,27 @@ export function displayText(td, str) {
   return splitChars(s).map((ch, i) => ((runAt(td, i).allCaps) ? ch.toUpperCase() : ch)).join('');
 }
 
+// Stile scelto dall'utente per singole lettere ("Font e colori"): sty[i] = {font, color, scale} | null, i = lettera
+// della stringa del layer. Un font diverso tiene la stessa altezza delle maiuscole di quello del template.
+const capRatio = (td) => glyphBox({ font: td.font, size: 200, allCaps: false }, 'H')[2] / 200;
+const ONLY_CAPS = /^Akira/;   // font con le sole maiuscole: cambiando font la scritta resta maiuscola
+const tdCache = new WeakMap();
+export function tdAt(td, st) {
+  if (!st || (!st.font && !(st.scale > 0 && st.scale !== 1))) return td;
+  let m = tdCache.get(td); if (!m) tdCache.set(td, (m = new Map()));
+  const key = (st.font || '') + '|' + (st.scale || 1);
+  let r = m.get(key);
+  if (!r) {
+    const k = (st.font ? capRatio(td) / (capRatio({ font: st.font }) || 1) : 1) * (st.scale || 1);
+    r = { ...td, font: st.font || td.font, size: td.size * k, allCaps: st.font ? false : td.allCaps };
+    m.set(key, r);
+  }
+  return r;
+}
+
 // Layout statico: posizioni dei caratteri (senza animatori)
 // chars: [{ch, x, y, adv, line, word, isSpace}], lines: [{i0, i1, width, xStart}]
-export function layoutText(td, s, complex) {
+export function layoutText(td, s, complex, sty = null) {
   const chars = [];
   const lines = [];
   const hs = td.hScale || 1;
@@ -113,18 +131,20 @@ export function layoutText(td, s, complex) {
   for (const ln of rawLines) {
     const i0 = chars.length;
     let x = 0;
-    let prev = null;
+    let prev = null, ptd = td;
     let inWord = false;
-    for (const ch of splitChars(ln, complex)) {
+    for (let ch of splitChars(ln, complex)) {
+      const tc = sty ? tdAt(td, sty[chars.length + lineIdx]) : td;
+      if (tc.font !== td.font && ONLY_CAPS.test(td.font)) ch = ch.toUpperCase();
       const isSpace = /\s/.test(ch);
       if (!isSpace && !inWord) word++;
       inWord = !isSpace;
-      const k = prev != null ? kern(td, prev, ch) * hs : 0;
+      const k = prev != null && ptd === tc ? kern(tc, prev, ch) * hs : 0;
       x += k;
-      const adv = advance(td, ch) * hs;
-      chars.push({ ch, x, y: lineIdx * leading, adv, line: lineIdx, word: isSpace ? -1 : word, isSpace });
+      const adv = advance(tc, ch) * hs;
+      chars.push({ ch, x, y: lineIdx * leading, adv, line: lineIdx, word: isSpace ? -1 : word, isSpace, td: tc });
       x += adv + track;
-      prev = ch;
+      prev = ch; ptd = tc;
     }
     // larghezza riga SENZA il tracking dopo l'ultimo carattere (verificato su TXT1 "LYRICS", tracking -63)
     const width = chars.length > i0 ? x - track : 0;
@@ -327,7 +347,7 @@ export function computeTextFrame(layer, str, pctx, layoutCache) {
   const s0 = displayText(td, str);
   let layout = layoutCache.get(s0);
   if (!layout) {
-    layout = layoutText(td, s0);
+    layout = layoutText(td, s0, undefined, pctx.sty);
     layoutCache.set(s0, layout);
   }
   const anims = layer.animators.filter((a) => a.enabled !== false && a.selectors.length);
@@ -354,7 +374,7 @@ export function computeTextFrame(layer, str, pctx, layoutCache) {
     const s1 = chars.join('');
     L = layoutCache.get(s1);
     if (!L) {
-      L = layoutText(td, s1, COMPLEX.test(s0)); // stessa divisione del testo di partenza
+      L = layoutText(td, s1, COMPLEX.test(s0), pctx.sty); // stessa divisione del testo di partenza
       if (layoutCache.size > 400) layoutCache.clear();
       layoutCache.set(s1, L);
     }
@@ -421,6 +441,8 @@ export function computeTextFrame(layer, str, pctx, layoutCache) {
     const run = td.runs ? runAt(td, i + L.chars[i].line) : null; // +line: i caratteri a capo contano nell'indice AE
     let fill = run ? (run.fill ? run.fill.slice() : null) : baseFill ? baseFill.slice() : null;
     let stroke = baseStroke ? baseStroke.slice() : null;
+    const own = pctx.sty && pctx.sty[i + L.chars[i].line];
+    if (own && own.color) { if (fill) fill = own.color.slice(); if (stroke) stroke = own.color.slice(); }
     let sw = td.strokeWidth;
     let blur = 0;
     // ordine lottie/AE: anchor -> scale -> skew -> rotation -> position
@@ -448,7 +470,7 @@ export function computeTextFrame(layer, str, pctx, layoutCache) {
     if (hs !== 1 || vs !== 1) G = mul(G, S(hs, vs));
     if (td.fauxItalic) G = mul(G, [1, 0, -0.2126, 1, 0, 0]);
     const M = mul(T(gx, gy), mul(A, mul(T(-gx, -gy), G)));
-    glyphs.push({ ch: L.chars[i].ch, M, opacity: Math.max(0, Math.min(100, op)) / 100, fill, stroke, sw: Math.max(0, sw), blur: Math.max(0, blur) });
+    glyphs.push({ ch: L.chars[i].ch, td: L.chars[i].td, i: i + L.chars[i].line, adv: L.chars[i].adv, own: !!(own && own.color), M, opacity: Math.max(0, Math.min(100, op)) / 100, fill, stroke, sw: Math.max(0, sw), blur: Math.max(0, blur) });
   }
   return { glyphs, layout: L };
 }
@@ -510,7 +532,7 @@ export function glyphBounds(td, glyphs) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const g of glyphs) {
     if (g.opacity <= 0) continue;
-    const b = glyphBox(td, g.ch);
+    const b = glyphBox(g.td || td, g.ch);
     const pad = (g.stroke ? g.sw * 2 : 0) + g.blur * 3 + 2;
     const pts = [[-b[0] - pad, -b[2] - pad], [b[1] + pad, -b[2] - pad], [b[1] + pad, b[3] + pad], [-b[0] - pad, b[3] + pad]];
     for (const [x, y] of pts) {
@@ -563,8 +585,10 @@ export function rasterizeText(layer, frame, density, maxDim = 6000) {
     ctx.lineWidth = g.sw;
     ctx.strokeText(g.ch, 0, 0);
   };
+  let curTd = td;
   const setup = (g) => {
     const M = g.M;
+    if (g.td && g.td !== curTd) { curTd = g.td; ctx.font = fontString(curTd, curTd.size); }
     let b = M[1] * d;
     if (precise && Math.abs(b) < RASTER.skew * Math.abs(M[0] * d) && Math.abs(M[2]) < 1e-9) b = RASTER.skew * M[0] * d;
     ctx.setTransform(M[0] * d, b, M[2] * d, M[3] * d, M[4] * d + ox, M[5] * d + oy);
@@ -590,3 +614,11 @@ export function rasterizeText(layer, frame, density, maxDim = 6000) {
 // sigma (px) della sfocatura per carattere per unità di "Sfocatura" dell'animatore
 export let BLUR_SIGMA = 0.5;
 export function setBlurSigma(v) { BLUR_SIGMA = v; }
+
+/** Riquadri delle lettere (spazio layer): [{i, pts:[4 punti]}], tutte alte uguali. */
+export function letterQuads(td, glyphs) {
+  let asc = 0, desc = 0;
+  const vis = glyphs.filter((g) => g.opacity > 0.05);
+  for (const g of vis) { const b = glyphBox(g.td || td, g.ch); asc = Math.max(asc, b[2]); desc = Math.max(desc, b[3]); }
+  return vis.map((g) => ({ i: g.i, pts: [[0, -asc], [g.adv, -asc], [g.adv, desc], [0, desc]].map(([x, y]) => apply(g.M, x, y)) }));
+}

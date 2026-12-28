@@ -1,5 +1,5 @@
 // Mutazioni dello stato (blocchi, selezione, impostazioni) + autosalvataggio.
-import { state, emit, getBlock, selectedBlocks, notify } from './state.js';
+import { state, emit, getBlock, selectedBlocks, notify, LOOK_KEYS } from './state.js';
 import { saveSoon } from './project.js';
 import { learn } from './vocab.js';
 import { pasteBlocks } from '../layout/paste.js';
@@ -28,7 +28,7 @@ function commitField() {
 export function checkpoint(key = null) {
   const now = Date.now();
   if (key && key === lastKey && hist.length && now - lastPush < 1500) { lastPush = now; return; }
-  hist.push(JSON.stringify({ blocks: state.blocks, text: state.text, position: state.position, align: state.align, scale: state.scale, offX: state.offX, offY: state.offY, videoOpacity: state.videoOpacity, textOpacity: state.textOpacity }));
+  hist.push(JSON.stringify({ blocks: state.blocks, text: state.text, position: state.position, align: state.align, scale: state.scale, offX: state.offX, offY: state.offY, videoOpacity: state.videoOpacity, textOpacity: state.textOpacity, look: LOOK_KEYS.map((k) => state[k]) }));
   if (hist.length > 80) hist.shift();
   lastKey = key; lastPush = now; emit('history');
 }
@@ -42,6 +42,7 @@ export function undo() {
   if (o.position) state.position = o.position;
   if (o.align) state.align = o.align;
   for (const k of ['scale', 'offX', 'offY', 'videoOpacity', 'textOpacity']) if (typeof o[k] === 'number') state[k] = o[k];
+  if (o.look) LOOK_KEYS.forEach((k, i) => { state[k] = o.look[i]; });
   lastKey = null;
   pruneSelection();
   emit('blocks'); emit('selection'); emit('text'); emit('settings'); emit('history'); saveSoon();
@@ -50,7 +51,7 @@ export function undo() {
 
 export function syncText() { state.text = state.blocks.map((b) => b.text).join(', '); emit('text'); }
 
-const pruneSelection = () => { state.selected = state.selected.filter(getBlock); };
+const pruneSelection = () => { state.selected = state.selected.filter(getBlock); if (state.letters && !getBlock(state.letters.id)) state.letters = null; };
 export function setBlocks(arr, { snapshot = true } = {}) {
   if (frozen()) return;
   if (snapshot) checkpoint();
@@ -61,12 +62,14 @@ export function setBlocks(arr, { snapshot = true } = {}) {
 export function selectMany(ids) {
   if (ids.length === state.selected.length && ids.every((id) => state.selected.includes(id))) return;
   commitField();
+  state.letters = null;
   state.selected = ids.filter(getBlock);
   emit('selection');
 }
 export const toggleSelect = (id) => selectMany(state.selected.includes(id) ? state.selected.filter((x) => x !== id) : [...state.selected, id]);
 export function select(id, { seek = false } = {}) {
   if (id !== state.selectedId) commitField();
+  state.letters = null;
   state.selectedId = id;
   emit('selection');
   const b = getBlock(id);
@@ -94,7 +97,8 @@ export function setBlockText(id, text) {
   if (!text || frozen()) return false;
   const old = getBlock(id);
   if (old && old.text !== text) learn(old.text, text);
-  updateBlock(id, { text }); syncText();
+  if (old && old.text !== text) { state.letters = null; updateBlock(id, { text, marks: null }); } else updateBlock(id, { text });
+  syncText();
   return true;
 }
 export function deleteBlock(id) {
@@ -159,4 +163,50 @@ export function setSelectedTemplate(id) { state.selectedTemplate = id; emit('set
 /** key null = passo di annulla a sé (Elimina, Importa script); la digitazione continua è un passo solo. */
 export function setText(t, key = 'text') { if (t === state.text) return; checkpoint(key); state.text = t; emit('settings'); saveSoon(); }
 export function setLanguage(l) { state.language = l; emit('settings'); saveSoon(); }
+// --- Font e colori -----------------------------------------------------------------------------------------------
+/** Seleziona lettere sul canvas (si = posizioni nel testo del blocco); lista vuota = nessuna lettera. */
+export function selectLetters(id, si) {
+  if (id !== state.selectedId) { commitField(); state.selectedId = id; }
+  state.letters = si.length ? { id, si: [...new Set(si)].sort((a, b) => a - b) } : null;
+  emit('selection');
+}
+/** kind: 'color' | 'font'; v = "#rrggbb" / id del font / '' = come il preset.
+ *  Vale per le lettere selezionate, altrimenti per i blocchi selezionati, altrimenti per tutto il video. */
+export function setLook(kind, v) {
+  if (frozen()) return;
+  const L = state.letters, sel = selectedBlocks(), acc = state.lookTarget === 'acc' && !L;
+  checkpoint(`look:${kind}:${acc}:${L ? L.id + L.si.join() : state.selected.join()}`);
+  if (L) {
+    const b = getBlock(L.id), marks = { ...(b.marks || {}) };
+    for (const i of L.si) marks[i] = { ...(marks[i] || {}), [kind]: v };
+    b.marks = marks;
+  } else {
+    const patch = kind === 'color' ? (acc ? { acc: v, gfx: v } : { color: v, acc: '', ...(v ? {} : { gfx: '' }) }) : acc ? { accFont: v } : { font: v, accFont: '' };
+    // "Tutto il testo" vale anche per le lettere cambiate a mano; "Solo la parte colorata" le lascia come le ha scelte l'utente
+    const clean = (b) => {
+      if (acc || !b.marks) return;
+      const m = {};
+      for (const [i, { [kind]: _, ...rest }] of Object.entries(b.marks)) if (Object.keys(rest).length) m[i] = rest;
+      b.marks = Object.keys(m).length ? m : null;
+    };
+    if (sel.length) for (const b of sel) { Object.assign(b, patch); clean(b); }
+    else { for (const [k, x] of Object.entries(patch)) { state[k] = x || null; for (const b of state.blocks) b[k] = null; } state.blocks.forEach(clean); }
+  }
+  emit('blocks'); emit('settings'); saveSoon();
+}
+export function setLookTarget(t) { state.lookTarget = t; emit('settings'); }
+/** Dimensione delle sole lettere selezionate (1 = come le altre). */
+export function setLetterScale(v) {
+  const L = state.letters; if (!L || frozen()) return;
+  checkpoint('lscale:' + L.id + L.si.join());
+  const b = getBlock(L.id), marks = { ...(b.marks || {}) };
+  for (const i of L.si) marks[i] = { ...(marks[i] || {}), scale: v };
+  b.marks = marks; emit('blocks'); emit('settings'); saveSoon();
+}
+/** Stesso preset per tutti i sottotitoli (Helvetica senza selezione). */
+export function setAllTemplate(id) {
+  if (!state.blocks.length || frozen()) return;
+  checkpoint(); state.selectedTemplate = id; for (const b of state.blocks) b.templateId = id;
+  emit('blocks'); emit('settings'); saveSoon();
+}
 export { notify };

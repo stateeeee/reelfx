@@ -29,6 +29,25 @@ export function fxScene(inst) {
   }
   return inst.sc;
 }
+// Grandezza: a parità di frase le lettere occupano la stessa area di quelle dei 22 template (mediana misurata,
+// la controlla tools/e2e/ui.test.cjs), così passando da un preset all'altro la scritta non cresce né cala e "Scala" vale uguale per tutti.
+const wanted = (n, words) => Math.min(425, (words > 1 ? 143 : 114) * Math.sqrt(n));   // radice dell'area (larghezza × maiuscola), n = lettere
+const area = (rows) => rows.reduce((s, r) => s + r.g.reduce((q, g) => q + g.a, 0) * r.cap, 0);
+const FIT = new Map();
+/** Fattore di grandezza del preset per questa frase. Misurato senza lo stile dell'utente: ingrandire una lettera non rimpicciolisce le altre. */
+export function fxFit(inst) {
+  const key = inst.p.id + '|' + inst.text;
+  let k = FIT.get(key);
+  if (k === undefined) {
+    const words = toWords(inst.text), sc = fxScene(inst.look ? createFx(inst.p.id, inst.text, { seed: inst.seed }) : inst), len = (w) => Array.from(w.s).length;
+    const want = sc.L ? words.reduce((s, w) => s + wanted(len(w), 1) ** 2, 0) : wanted(words.reduce((s, w) => s + len(w), 0), words.length) ** 2;   // sc.L = una parola alla volta
+    const have = area(sc.L || sc.rows);
+    k = have > 0 ? Math.sqrt(want / have) / (inst.p.big || 1) : 1;   // big = quanto il preset ingrandisce le lettere quando le disegna
+    if (FIT.size > 500) FIT.clear();
+    FIT.set(key, k);
+  }
+  return k;
+}
 const id1 = (p) => p.id === 'slot';                           // nello slot l'oro c'è anche con una riga sola
 // tempo: come i template (intro accelerata nei blocchi corti, poi ferma a introEnd)
 export function fxTimes(p, tb, D) {

@@ -15,7 +15,7 @@ const rgb3 = (h) => hex(h.length === 4 ? '#' + [...h.slice(1)].map((c) => c + c)
 const lumi = (c) => c.reduce((a, v, i) => a + [0.2126, 0.7152, 0.0722][i] * (v <= 0.04 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), 0);
 const contrast = (a, b) => { const x = lumi(a) + 0.05, y = lumi(b) + 0.05; return x > y ? x / y : y / x; };
 const RITAGLI = {
-  id: 'ritagli', flat: true, name: 'Ritagli', dur: 2.2, intro: 1.0, demo: 'fuori di testa',
+  id: 'ritagli', flat: true, big: 1.25, name: 'Ritagli', dur: 2.2, intro: 1.0, demo: 'fuori di testa',
   make(k, words, inst) {
     const st = inst.style;
     const sc = number(stack(balance(words, nRows(words, { one: 9, two: 20, three: 34 }), 'ArchivoBlack', { track: 0.1 }), 'ArchivoBlack', { W: 1060, max: 210, min: 96, gap: 0.62, track: 0.12, space: 1.1, justify: false, style: null }));
@@ -48,27 +48,6 @@ const RITAGLI = {
       ctx.restore();
       ctx.font = `${z.size}px "${z.f}"`; ctx.fillStyle = css(z.ink); ctx.textBaseline = 'alphabetic'; ctx.fillText(z.ch, -z.w / 2 + z.l, z.h / 2 - z.d);
       ctx.restore();
-    }
-  },
-};
-
-// --------------------------------------------------------------------------------------------- STICKER
-const STICKER = {
-  id: 'sticker', mat: true, name: 'Sticker', dur: 2.3, intro: 1.0, demo: 'solo noi due',
-  make(k, words, inst) { const sc = number(stack(balance(words, nRows(words, { one: 8, two: 17, three: 30 }), 'TitanOne', {}), 'TitanOne', { W: 940, max: 300, min: 110, gap: 0.16, track: 0.005, style: inst.style })); sc.box = grow(sc.box, 34); return sc; },
-  draw(k, ctx, sc, t, et) {
-    const box = grow(sc.box, 60, 70), sw = sc.rows[0].size * 0.17;
-    let w = 0;
-    for (const r of sc.rows) for (let j = 0; j < r.words.length; j++, w++) {
-      const t0 = w * 0.13, tt = t - t0; if (tt <= 0) continue;
-      const b = wordBox(r, j), s = spring(tt, 2.1, 8), sub = { ...r, g: b.gs }, cy = r.y - r.cap / 2, bb = [b.x0 - 60, r.y - r.cap - 95, b.x1 + 60, r.y + 80];
-      const L = k.layer(bb, (x) => k.text(x, sub, r.x, r.y, (g) => ({ fill: g.color || W1 })));
-      const T = k.gl('holo', bb, { uA: L, uB: k.soft(L, 7) }, { uT: et + w * 0.3, uU: tt });
-      const rot = (1 - s) * (w % 2 ? 22 : -22) + (w % 2 ? 2.4 : -2.4) + Math.sin(et * 2.1 + w) * 0.8, z = lerp(1.7, 1, clamp(s, 0, 1.2));
-      ctx.save(); ctx.translate(b.cx, cy); ctx.rotate((rot * Math.PI) / 180); ctx.scale(z, z); ctx.translate(-b.cx, -cy); ctx.globalAlpha = clamp(tt * 12);
-      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = (18 + 40 * (1 - clamp(s))) * k.d; ctx.shadowOffsetY = (9 + 60 * (1 - clamp(s))) * k.d; k.text(ctx, sub, r.x, r.y, null, { fill: null, stroke: W1, lw: sw }); ctx.restore();
-      k.text(ctx, sub, r.x, r.y, null, { fill: null, stroke: W1, lw: sw });
-      k.put(ctx, T); ctx.restore();
     }
   },
 };
@@ -212,28 +191,6 @@ const PAPARAZZI = {
   },
 };
 
-// --------------------------------------------------------------------------------------------- CCTV
-const CCTV = {
-  id: 'cctv', name: 'Videosorveglianza', dur: 2.4, intro: 1.2, demo: 'visto da nessuno',
-  make(k, words, inst) { const sc = number(stack(balance(words, nRows(words, { one: 18, two: 34, three: 54, max: 3 }), 'SpaceMono700', {}), 'SpaceMono700', { W: 1180, max: 150, min: 70, gap: 0.62, justify: false, style: inst.style })); const x0 = Math.min(...sc.rows.map((r) => r.x)); for (const r of sc.rows) r.x = x0; const s = sc.rows[0].size; const ex = Math.max(0, s * 6.4 - sc.w) / 2; sc.f = [sc.box[0] - s * 0.7 - ex, sc.cap[1] - s * 1.25, sc.box[2] + s * 0.7 + ex, sc.cap[3] + s * 1.25]; sc.txt = sc.box; sc.box = sc.f; return sc; },
-  draw(k, ctx, sc, t, et) {
-    const G = hex('#e9ffe9'), GR = hex('#36ff6a'), s = sc.rows[0].size, e = E.out(prog(t, 0, 0.35)), f = sc.f, cx = (f[0] + f[2]) / 2, cy = (f[1] + f[3]) / 2, z = lerp(1.5, 1, e), L0 = s * 0.6;
-    const box = grow(f, 40, 40);
-    const L = k.layer(box, (x) => {
-      x.save(); x.translate(cx, cy); x.scale(z, z); x.translate(-cx, -cy); x.globalAlpha = e; x.strokeStyle = css(W1); x.lineWidth = 5; x.lineCap = 'butt';
-      for (const [px, py, a, b] of [[f[0], f[1], 1, 1], [f[2], f[1], -1, 1], [f[0], f[3], 1, -1], [f[2], f[3], -1, -1]]) { x.beginPath(); x.moveTo(px + a * L0, py); x.lineTo(px, py); x.lineTo(px, py + b * L0); x.stroke(); }
-      const sm = s * 0.36; x.font = `${sm}px "SpaceMono700"`; x.fillStyle = css(W1); x.textBaseline = 'alphabetic';
-      if (Math.floor(et * 1.7) % 2 === 0) { x.fillStyle = css(hex('#ff1f2f')); x.beginPath(); x.arc(f[0] + s * 0.45, f[1] + s * 0.42, sm * 0.30, 0, PI2); x.fill(); } x.fillStyle = css(W1); x.fillText('REC', f[0] + s * 0.72, f[1] + s * 0.54);
-      const fr = Math.floor(et * 25), p2 = (n) => String(n).padStart(2, '0'), tc = `03:47:${p2(12 + Math.floor(fr / 25))}:${p2(fr % 25)}`; x.fillText(tc, f[2] - s * 0.45 - x.measureText(tc).width, f[3] - s * 0.32); x.fillText('CAM 04', f[0] + s * 0.45, f[3] - s * 0.32); x.restore();
-      const typed = Math.floor(prog(t, 0.22, 1.12) * sc.n + 1e-6); let last = null;
-      for (const r of sc.rows) k.text(x, r, r.x, r.y, (g) => { if (g.n >= typed) return null; last = { r, g }; const age = typed - g.n; return { fill: g.color || W1, ch: age <= 1 && t < 1.12 && g.n > 0 ? '█▓#%&/'[Math.floor(rnd(g.n, Math.floor(et * 30)) * 6)] : undefined }; });
-      const c = last || { r: sc.rows[0], g: { x: 0, a: 0 } }; if (t > 0.2 && (t < 1.12 || Math.floor(et * 2.4) % 2 === 0)) { x.fillStyle = css(W1); x.fillRect(c.r.x + c.g.x + c.g.a + s * 0.08, c.r.y - c.r.cap - s * 0.06, s * 0.5, c.r.cap + s * 0.12); }
-    });
-    const T = k.gl('crt', box, { uA: L, uB: k.soft(L, 9) }, { uT: et });
-    k.put(ctx, T);
-  },
-};
-
 // --------------------------------------------------------------------------------------------- DOPPIO
 const DOPPIO = {
   id: 'doppio', name: 'Doppia visione', dur: 2.6, intro: 1.2, demo: 'gira la stanza',
@@ -272,4 +229,4 @@ const NEON = {
   },
 };
 
-export const C = [RITAGLI, STICKER, KARAOKE, PAROLA, SLOT, S808, ECO, SCORRE, PAPARAZZI, CCTV, DOPPIO, NEON];
+export const C = [RITAGLI, KARAOKE, PAROLA, SLOT, S808, ECO, SCORRE, PAPARAZZI, DOPPIO, NEON];

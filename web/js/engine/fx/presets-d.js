@@ -84,29 +84,6 @@ const VHS = {
   },
 };
 
-// --------------------------------------------------------------------------------------------- GLITCH
-const GLITCH = {
-  id: 'glitch', name: 'Glitch', dur: 2.2, intro: 0.6, demo: 'fuori controllo',
-  make(k, words, inst) { return number(stack(balance(words, nRows(words, { one: 8, two: 18, three: 32 }), 'Unbounded900', {}), 'Unbounded900', { W: 1100, max: 230, min: 90, gap: 0.16, track: -0.03, style: inst.style })); },
-  draw(k, ctx, sc, t, et) {
-    let b = clamp(1 - et / 0.5) * 1.0; for (const [a, l, m] of [[0.95, 0.16, 0.8], [1.22, 0.07, 0.5], [1.86, 0.18, 0.9]]) { const c = et % 2.4; if (c >= a && c < a + l) b = Math.max(b, m); }
-    const box = grow(sc.box, 220, 90), L = k.layer(box, (x) => rowsText(k, x, sc));
-    k.put(ctx, k.gl('glitch', box, { uA: L }, { uT: et, uK: b, uU: prog(t, 0, 0.42), c1: hex('#00f0ff'), c2: hex('#ff0f5b') }));
-  },
-};
-
-// --------------------------------------------------------------------------------------------- PIXEL
-const PIXEL = {
-  id: 'pixel', name: 'Pixel', dur: 2.2, intro: 1.0, demo: 'livello finale',
-  make(k, words, inst) { return number(stack(balance(words, nRows(words, { one: 8, two: 17, three: 30 }), 'Silkscreen700', {}), 'Silkscreen700', { W: 1040, max: 230, min: 90, gap: 0.24, style: inst.style, justify: false })); },
-  draw(k, ctx, sc, t, et) {
-    const cell = sc.rows[0].size / 8, c = cell, box = grow(sc.box, cell * 5, cell * 6);
-    const L = k.layer(box, (x) => rowsText(k, x, sc)), f = Math.floor(et * 15) / 15;
-    const u = Math.floor(prog(t, 0, 0.95) * 14) / 14, r0 = sc.rows[0];
-    k.put(ctx, k.gl('pixel', box, { uA: L }, { uT: f, uK: c, uU: u, uM: sc.w, uN: sc.h, c1: hex('#2bff4d'), c2: hex('#00c2ff') }));
-  },
-};
-
 // --------------------------------------------------------------------------------------------- SPRAY
 const SPRAY = {
   id: 'spray', mat: true, name: 'Spray', dur: 2.6, intro: 1.4, demo: 'sui muri della zona',
@@ -145,16 +122,6 @@ const BRUCIA = {
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 40; i++) { const t0 = rr(0.05, 1.3, i, 1), q = et - t0, life = rr(0.6, 1.3, i, 2); if (q < 0 || q > life) continue; const v = q / life, x = lerp(-sc.w / 2, sc.w / 2, clamp(t0 / 1.3 + rr(-0.14, 0.14, i, 3))) + noise(q * 2.4 + i, i) * 50, y = rr(-0.5, 0.5, i, 4) * sc.h - q * rr(110, 260, i, 5); ctx.fillStyle = css(mixc(hex('#fff0b0'), hex('#ff4a00'), v), (1 - v) * 0.95); ctx.beginPath(); ctx.arc(x, y, rr(1.4, 4.2, i, 6) * (1 - v * 0.6), 0, PI2); ctx.fill(); }
     ctx.restore();
-  },
-};
-
-// --------------------------------------------------------------------------------------------- RETINO
-const RETINO = {
-  id: 'retino', name: 'Retino', dur: 2.2, intro: 1.0, demo: 'prima pagina',
-  make(k, words, inst) { return number(stack(balance(words, nRows(words, { one: 7, two: 16, three: 30 }), 'BowlbyOne', {}), 'BowlbyOne', { W: 1060, max: 330, min: 110, gap: 0.14, track: -0.01, style: inst.style })); },
-  draw(k, ctx, sc, t, et) {
-    const box = grow(sc.box, 60, 60), L = k.layer(box, (x) => rowsText(k, x, sc));
-    k.put(ctx, k.gl('dots', box, { uA: L, uB: k.soft(L, 5) }, { uT: et, uU: prog(t, 0, 1.0), uK: 21, uM: sc.w, c1: hex('#ff1a2e') }));
   },
 };
 
@@ -197,4 +164,4 @@ const FULMINE = {
   },
 };
 
-export const D = [GHIACCIO, FUMO, TERMICO, COLATA, VHS, GLITCH, PIXEL, SPRAY, RAGGI, BRUCIA, RETINO, SCIA, FULMINE];
+export const D = [GHIACCIO, FUMO, TERMICO, COLATA, VHS, SPRAY, RAGGI, BRUCIA, SCIA, FULMINE];

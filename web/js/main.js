@@ -18,7 +18,7 @@ function bootMsg(t, err) { const e = $('#bootMsg'); e.textContent = t || ''; e.c
 
 const modulesReady = (async () => {
   const [eng, lay] = await Promise.all([
-    import(deps.mock.engine ? './ui/engine-mock.js' : './engine/index.js'),
+    import(deps.mock.engine ? './ui/engine-mock.js' : './engine/all.js'),
     import(deps.mock.layout ? './ui/layout-mock.js' : './layout/index.js'),
   ]);
   deps.engine = eng; deps.layout = lay;
@@ -38,6 +38,7 @@ function ensureUI(aspect) {
     const stage = await import('./ui/stage.js');
     const tl = await import('./ui/timeline.js');
     const panel = await import('./ui/panel.js');
+    const look = await import('./ui/look.js');
     const split = await import('./ui/splitter.js');
     const up = await import('./ui/upload.js');
     const cfg = await import('./ui/config.js'); cfgMod = cfg;
@@ -50,6 +51,7 @@ function ensureUI(aspect) {
     stage.setClipCallback(tl.clipToast);
     split.initSplitter();
     panel.initPanel();
+    look.initLook();
     panel.buildGrid();
     cfg.initConfig({ setAspect, go, view: () => current });
     initDragDrop(stage, cfg, au);

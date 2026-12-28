@@ -65,18 +65,7 @@ void main(){ vec2 p=PP; vec4 t=A(p); if(t.a<.003){ o=vec4(0); return; }
   vec3 n=normalize(vec3(vec2(kx,ky)*uK*.20,.42)); vec3 c=env(vec3(n.xy*1.12,n.z));
   c+=pow(sat(n.y*-.72+n.x*-.42+n.z*.52),24.)*vec3(.6,.5,.3); c=recol(min(c,1.),tintOf(t)); o=vec4(c*t.a,t.a); }`,
   // adesivo olografico
-  holo: `void main(){ vec2 p=PP; vec4 t=A(p); if(t.a<.003){ o=vec4(0); return; } float e=3.;
-  vec2 g=vec2(B(p-vec2(e,0)).a-B(p+vec2(e,0)).a, B(p-vec2(0,e)).a-B(p+vec2(0,e)).a);
-  float d=p.x*.0021+p.y*.0034+uT*.42+.17*sin(p.x*.0085+uT)+.13*sin(p.y*.0125-uT*1.3)+g.x*1.0+g.y*1.2;
-  vec3 c=.5+.5*cos(6.2832*(d+vec3(.0,.33,.67))); c=mix(c,vec3(.95,.55,1.),.18); c=pow(c,vec3(.72)); c=mix(vec3(dot(c,vec3(.33))),c,1.12);
-  float s=p.x+p.y*.7+620.-mod(uT*900.,2600.); c+=.55*exp(-s*s/5200.); c+=.9*pow(sat(-g.x*1.1-g.y*1.7),1.3)*.8; c-=.35*sat(g.x*.9+g.y*1.5);
-  float f=step(.985,h2(floor(p/4.)+floor(uT*7.)*.0))*step(.5,sin(uT*7.+h2(floor(p/4.))*40.)); c+=f*.8;
-  c=recol(clamp(c,0.,1.),tintOf(t)); o=vec4(c*t.a,t.a); }`,
   // monitor di sorveglianza: righe, grana, alone verde
-  crt: `void main(){ vec2 p=PP; float l=floor(p.y/3.); float j=(h2(vec2(l,floor(uT*24.)))-.5); float band=exp(-pow((p.y-uBox.y-mod(uT*310.,uBox.w+240.)+120.)/46.,2.));
-  vec2 q=p+vec2(j*(1.2+band*26.),0.); vec4 t=A(q); vec4 r=A(q+vec2(2.2,0)), b=A(q-vec2(2.2,0)); vec3 c=vec3(r.r,t.g,b.b); float a=max(t.a,max(r.a,b.a));
-  float sl=.80+.20*sin(p.y*2.0944); float n=h2(p+floor(uT*24.)*17.3); c*=sl*(.88+.24*n); vec4 g=B(p); c=c*vec3(.90,1.,.92)+g.rgb*vec3(.10,.42,.18)*.9; a=max(a*(.88+.12*n),g.a*.42);
-  o=vec4(min(c,vec3(a)),a); }`,
   // vista annebbiata
   drunk: `void main(){ vec2 p=PP; vec2 q=p+uK*vec2(sin(p.y*.0105+uT*1.9)+.5*sin(p.y*.027-uT*1.3),.55*sin(p.x*.008+uT*1.6)); o=A(q); }`,
   // cristalli: celle sfaccettate che crescono dal centro
@@ -117,19 +106,7 @@ void main(){ vec2 p=PP; vec4 t=A(p); if(t.a<.003){ o=vec4(0); return; }
   float n=h2(vec2(floor(p.x/3.),ln)+fr*13.7); float st=step(.985-.12*bd,h2(vec2(floor(p.x/46.+fr*7.),ln*1.7+fr)))*(.25+bd); c*=.86+.14*sin(p.y*1.57); c+=(n-.5)*.16*a; float g=st*step(.4,n)*(.65*bd+.18); c+=g; a=max(a,g); vec4 h=B(q); c+=h.rgb*.14; a=max(a,h.a*.2);
   a*=smoothstep(.0,.08,u); c*=smoothstep(.0,.08,u); o=vec4(min(max(c,0.),vec3(max(a,0.))),sat(a)); }`,
   // segnale disturbato: blocchi spostati e canali separati
-  glitch: `void main(){ vec2 p=PP; float f=floor(uT*22.); float k=uK; float off=0.; for(int i=0;i<3;i++){ float hh=mix(16.,96.,h1(float(i)*3.7+f)); float id=floor((p.y+h1(f+float(i))*90.)/hh); float r=h2(vec2(id,f*1.3+float(i)*17.)); if(r>1.-.46*k) off+=(h2(vec2(id*3.1,f+float(i)*5.))-.5)*300.*k; }
-  float bx=step(1.-.10*k,h2(floor(vec2(p.x/86.,p.y/26.))+f*1.7)); vec2 q=p+vec2(off,0.); q=mix(q,(floor(q/20.)+.5)*20.,bx); float s=mix(2.2,20.,k)*(h1(f)*.6+.5);
-  vec4 a=A(q),r=A(q+vec2(s,s*.18)),b=A(q-vec2(s,s*.18)); float ga=a.a,ra=r.a,ba=b.a; vec3 t=tintOf(a); float dl=.22+.78*k;
-  vec3 c=t*ga; float al=ga; c+=c2*ra*(1.-ga)*sat(dl+.35)+c1*ba*(1.-ga)*(1.-ra*.5)*sat(dl+.35); al=max(al,max(ra,ba)*sat(dl+.35)); 
-  float iv=step(1.-.05*k,h2(floor(vec2(p.x/150.,p.y/34.))+f*3.3)); float inb=step(uBox.x+150.,p.x)*step(p.x,uBox.x+uBox.z-150.); c=mix(c,mix(c1,c2,step(.5,h1(f+3.)))*(1.-ga),iv*inb); al=max(al,iv*inb);
-  float rv=step(h2(vec2(floor(p.y/22.),7.)),uU*1.05); float ln=.90+.10*step(.5,fract(p.y/6.)); c*=ln*rv; al*=rv; o=vec4(min(c,vec3(al)),al); }`,
   // pixel: celle che si accendono, retino a due toni
-  pixel: `float bay(vec2 c){ int x=int(mod(c.x,4.)),y=int(mod(c.y,4.)); int i=y*4+x; float m[16]=float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.); return (m[i]+.5)/16.; }
-  void main(){ vec2 p=PP; vec2 org=uBox.xy; vec2 c=floor((p-org)/uK); vec2 m=org+(c+.5)*uK; vec4 t=A(m); float on=step(.5,t.a); float x=(m.x+uM*.5)/uM; float h=h2(c+7.); float th=sat(x)*.50+h*.45; float lt=(uU*1.24-th)*7.;
-  float up=0.; vec4 s=A(m+vec2(0.,uK*4.)); if(on<.5&&lt>0.&&lt<1.2&&s.a>.5&&h>.55) up=1.;
-  vec2 sh=m-vec2(uK*.9); float so=step(.5,A(sh).a)*(1.-on); float y=sat((m.y+uN*.5)/uN); vec3 k=mix(c1,c2,step(bay(c),y*1.05-.05+.12*sin(uT*3.+m.x*.01))); vec3 col=mix(vec3(1.),k,sat(lt*.8-.4)); col=recol(col,tintOf(t));
-  float al=0.; vec3 o3=vec3(0); if(on>.5&&lt>0.){ al=1.; o3=col; } else if(up>.5){ al=1.; o3=vec3(1.); } else if(so>.5&&lt>1.){ al=1.; o3=vec3(.02,.16,.10); } 
-  vec2 g=fract((p-org)/uK); float gr=1.-.16*step(.86,max(g.x,g.y)); o=vec4(o3*gr*al,al); }`,
   // vernice spray: grana sui bordi, polvere attorno
   spray: `void main(){ vec2 p=PP; vec2 z=p*230./uK; float n=h2(floor(p*1.0)+3.), n2=vn(z*.32), n3=fbm(z*.02); vec4 t=A(p); float b=B(p+(vec2(vn(z*.055),vn(z*.055+40.))-.5)*.040*uK).a,c=C(p).a,m=D(p).a;
   float ed=smoothstep(.36,.56,b+(n-.5)*.24+(n2-.5)*.10); float body=ed*mix(.88,1.,smoothstep(.2,.8,n3+.3)); float dust=step(1.-c*.24,n)*(.35+.55*n2); float mm=smoothstep(.10,.75,m+(n-.5)*.35); float md=smoothstep(.02,.5,m);
@@ -141,9 +118,6 @@ void main(){ vec2 p=PP; vec4 t=A(p); if(t.a<.003){ o=vec4(0); return; }
   float e=1.-smoothstep(.0,.085,d); float e2=1.-smoothstep(.0,.22,d); vec3 base=mix(vec3(.97,.94,.88),vec3(.78,.71,.62),smoothstep(.45,.75,fbm(p*.02+4.))*.55); vec3 c=mix(base,vec3(.10,.03,.01),e2*.92); vec3 hot=mix(vec3(1.,.22,.0),vec3(1.,.90,.45),smoothstep(.45,1.,e)); c=mix(c,hot,smoothstep(.12,.62,e)); 
   float gl=B(p).a*exp(-abs(d)*26.)*(1.-smoothstep(1.2,1.34,u)); c=recol(c,tintOf(t)); vec3 g=vec3(1.,.36,.04)*gl*.55; float al=max(a,gl*.55); o=vec4(min(c*a+g*(1.-a),vec3(al)),al); }`,
   // retino tipografico
-  dots: `void main(){ vec2 p=PP; float an=.42; mat2 r=mat2(cos(an),-sin(an),sin(an),cos(an)); vec2 q=r*p/uK; vec2 c=floor(q)+.5; vec2 m=transpose(r)*(c*uK); float x=(m.x+m.y*.8+uM*.5)/uM; float u=smoothstep(.0,.42,uU*1.5-sat(x)); float wv=.5+.5*sin(m.x*.0075+m.y*.012-uT*3.4);
-  float b=smoothstep(.12,.88,B(m).a); float R=.78*b*u*mix(.34,1.04,wv); float d=length(q-c); float aa=1.2/uK/uDen; float dt=smoothstep(R+aa,R-aa,d)*step(.03,R); vec4 t=A(p); vec4 tm=A(m); vec3 ti=tm.a>.3?tintOf(tm):vec3(1);
-  float solid=t.a*smoothstep(.62,1.,uU); vec3 ink=min(ti.r,min(ti.g,ti.b))>.985?c1:ti; vec3 col=mix(ink,vec3(1.),dt); float a=max(solid,dt); o=vec4(col*a,a); }`,
   // scansione a fessura: il bordo della lettera si tira fino a fondo schermo
   slit: `void main(){ vec2 p=PP; float x0=uP.x,x1=uP.y; bool rv=uP.z>.5; float e=rv?mix(x1,x0,uU):mix(x0,x1,uU); vec4 c; if(rv? p.x>=e : p.x<=e){ c=A(p); vec3 t=tintOf(c); c.rgb=t*c.a; } else { vec4 s=A(vec2(e,p.y)); float d=abs(p.x-e); float end=rv? e+960. : 960.-e; float f=1.-smoothstep(.15,1.,d/max(end,1.)); f*=.55+.45*vn(vec2(p.y*.35,floor(uT*30.))); vec3 k=mix(vec3(1.),mix(c1,c2,sat(d/900.)),smoothstep(.0,220.,d)); f*=1.-smoothstep(.55,1.,uP.w); c=vec4(k*s.a*f,s.a*f); }
   float ed=exp(-pow((p.x-e)/7.,2.))*step(.01,uU)*step(uU,.995); float s=smoothstep(.0,.3,A(vec2(e,p.y)).a); c+=vec4(vec3(1.),1.)*ed*s*.9; o=min(c,1.); }`,
